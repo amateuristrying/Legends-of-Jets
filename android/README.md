@@ -16,6 +16,8 @@ cd android
 
 The debug APK is in `app/build/outputs/apk/debug/`. Target a touch device running Android 8.0 or later with OpenGL ES 3.0. The app is designed for landscape. No network permission, account or API key is needed. The Android workflow also produces a short-lived debug build.
 
+With one unlocked emulator or device connected, run `./gradlew :app:connectedDebugAndroidTest` from this directory. The device test taps through the hangar, Skyline Sprint, pause, resume and Sky Duel. It samples the 3D surface separately from the controls to catch blank frames.
+
 ## First flight
 
 Drag the jet to rotate it. Use the arrows to select an aircraft, tap **Paint** to change its livery and tap the map name to change terrain. All five aircraft are available immediately in this build.

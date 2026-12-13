@@ -1,5 +1,9 @@
 # Legends of Jets
 
+**[Native Android game](android/README.md)** · [Renderer preview](android/preview.jpg)
+
+Open the `android` directory in Android Studio to run the Kotlin edition. The instructions below cover the web edition.
+
 An atmospheric **WebGL2** aerial combat and free-flight game built with **Vite + React 19 + TypeScript**, featuring non-repeating procedural terrain with real-time weapon crater deformation, origin-centered active and dormant volcano landmarks, a 30-level 5-Act campaign, and authoritative **Crew** multiplayer powered by **Cloudflare Workers and in-memory Durable Objects**.
 
 ---

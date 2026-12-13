@@ -1,5 +1,6 @@
 package com.amateuristrying.legends
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.os.Build
 import android.os.Bundle
@@ -7,6 +8,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.View
+import android.window.OnBackInvokedDispatcher
 
 class MainActivity : Activity() {
     private lateinit var deck: FlightDeck
@@ -17,7 +19,7 @@ class MainActivity : Activity() {
         deck = FlightDeck(this)
         setContentView(deck)
         if (Build.VERSION.SDK_INT >= 33) {
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(0) { back() }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         }
     }
 
@@ -25,7 +27,9 @@ class MainActivity : Activity() {
         if (!deck.back()) finish()
     }
 
-    @Suppress("DEPRECATION")
+    // API 33+ uses the platform dispatcher registered above. Older releases still
+    // need this callback to pause the game instead of exiting the activity.
+    @SuppressLint("GestureBackNavigation")
     @Deprecated("Fallback for Android 8–12")
     override fun onBackPressed() = back()
 
