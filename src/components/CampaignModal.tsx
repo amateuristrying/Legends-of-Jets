@@ -19,9 +19,10 @@ const ACTS = [
 ] as const;
 
 export const CampaignModal: React.FC<Props> = ({ pilotLog, onLaunchLevel, onClose }) => {
-  const [act, setAct] = useState<number>(1);
+  const next = CAMPAIGN_LEVELS.find(level => !pilotLog.campaignProgress[level.id]?.completed) ?? CAMPAIGN_LEVELS[0];
+  const [act, setAct] = useState(next.act);
   const actLevels = CAMPAIGN_LEVELS.filter((l) => l.act === act);
-  const [selectedId, setSelectedId] = useState<number>(1);
+  const [selectedId, setSelectedId] = useState(next.id);
   const selected = CAMPAIGN_LEVELS.find((l) => l.id === selectedId) ?? actLevels[0];
 
   const clearedCount = Object.values(pilotLog.campaignProgress).filter((r) => r.completed).length;
@@ -66,7 +67,7 @@ export const CampaignModal: React.FC<Props> = ({ pilotLog, onLaunchLevel, onClos
                   </span>
                   {rec?.completed && <span className="rank-badge">RANK {rec.rank}</span>}
                 </div>
-                <strong style={{ fontFamily: 'Barlow Condensed', fontSize: 22 }}>
+                <strong style={{ fontFamily: 'Archivo', fontSize: 22 }}>
                   {lvl.title}
                 </strong>
                 <small style={{ color: '#9ab6c2', fontSize: 11 }}>

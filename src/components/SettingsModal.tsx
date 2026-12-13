@@ -102,9 +102,9 @@ export const SettingsModal: React.FC<Props> = ({
         </div>
 
         <div className="row">
-          <label>Pixel Detail</label>
+          <label>Render detail</label>
           <div className="segmented">
-            {([['Coarse', 480], ['Standard', 640], ['Fine', 800]] as const).map(([label, q]) => (
+            {([['Auto', 'auto'], ['Low', 480], ['Eco', 640], ['Medium', 800], ['HD', 1280], ['Full HD', 1920]] as const).map(([label, q]) => (
               <button
                 key={q}
                 className={settings.quality === q ? 'active' : ''}

@@ -9,7 +9,12 @@ export function GameLoading({ ready, status }: { ready: boolean; status: string 
 
   useLayoutEffect(() => {
     const element = screen.current;
-    if (!ready || !element) return;
+    if (!ready) {
+      if (element) element.style.opacity = '1';
+      setVisible(true);
+      return;
+    }
+    if (!element) return;
     if (!window.matchMedia(motionAllowed).matches) {
       setVisible(false);
       return;

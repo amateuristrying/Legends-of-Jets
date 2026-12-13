@@ -1,3 +1,5 @@
+import { finishFor } from './livery';
+import { airframe, jetFragment, jetVertex } from './airframe';
 import type { AtmospherePreset, TrailSample, Vec3 } from './types';
 import {
   add,
@@ -23,7 +25,6 @@ import {
   TERRAIN_HEIGHT,
   TRAIL_MAX_AGE,
   VOLCANO,
-  WING_Y_OFFSET,
 } from './world';
 import { getLandmarkChunks, type LandmarkChunk } from './landmarks';
 
@@ -47,6 +48,8 @@ export interface RenderObject {
   scale?: number;
   size?: number;
   tint?: Vec3;
+  boost?: number;
+  livery?: number;
   opacity?: number;
 }
 
@@ -56,6 +59,7 @@ export interface RenderState {
   map: number;
   atmosphere: AtmospherePreset;
   night: boolean;
+  showroom?: boolean;
 }
 
 function atmosphereIndex(preset: AtmospherePreset, night: boolean): number {
@@ -104,15 +108,15 @@ vec3 skyColor(vec3 ray) {
   vec3 sky;
   if (atmo == 1) {
     // Golden hour / sunset
-    sky = mix(vec3(.93,.54,.32), vec3(.22,.21,.42), pow(h, .68));
-    float sun = pow(max(0., dot(ray, normalize(vec3(-.75,.18,.63)))), 180.);
+    sky = mix(vec3(1.,.722,.484), vec3(.106,.24,.435), pow(h, .58));
+    float sun = pow(max(0., dot(ray, normalize(vec3(-.37,.135,.93)))), 180.);
     sky += sun * vec3(1.1,.78,.42);
   } else if (atmo == 3) {
     // Storm / overcast
     sky = mix(vec3(.24,.30,.35), vec3(.10,.14,.19), h);
   } else if (atmo == 2 || atmo == 4 || night > .5) {
     sky = mix(vec3(.13,.21,.34), vec3(.02,.05,.12), h);
-    float moon = pow(max(0., dot(ray, normalize(vec3(-.6,.4,.8)))), 360.);
+    float moon = pow(max(0., dot(ray, normalize(vec3(-.48,.325,.86)))), 360.);
     sky += moon * vec3(.52,.64,.75);
     if (ray.y > .08) {
       vec2 stars = ray.xz / max(ray.y,.1) * 280.;
@@ -129,25 +133,36 @@ vec3 skyColor(vec3 ray) {
       sky += aurCol * band * (.35 + shimmer * .55) * .68;
     }
   } else {
-    sky = mix(vec3(.69,.83,.89), vec3(.20,.48,.70), h);
-    float sun = pow(max(0., dot(ray, normalize(vec3(-.6,.4,.8)))), 390.);
+    sky = mix(vec3(.84,.92,.982), vec3(.066,.318,.604), pow(h,.65));
+    float sun = pow(max(0., dot(ray, normalize(vec3(-.48,.325,.86)))), 390.);
     sky += sun * vec3(.89,.62,.32);
   }
   return sky;
 }
-vec3 clouds(vec3 underneath, vec3 sky, vec3 ray, float distance) {
-  if (abs(ray.y) < .001) return underneath;
-  float cloudDistance = (196. - eye.y) / ray.y;
-  if (cloudDistance <= 0. || cloudDistance >= min(distance, 3460.)) return underneath;
-  vec2 p = (eye.xz + ray.xz * cloudDistance) * .008 + vec2(clock * (atmo == 3 ? .022 : .008), 0.);
-  float shape = broadNoise(p) * .72 + broadNoise(p * 2.1 + 3.7) * .28;
-  float lowCut = atmo == 3 ? .40 : .60;
-  float opacity = smoothstep(lowCut, lowCut + .10, shape) * (1.-smoothstep(1900.,3460.,cloudDistance));
-  opacity *= smoothstep(12.,135.,cloudDistance);
-  vec3 lit = atmo == 1 ? vec3(.98,.72,.52) : atmo == 3 ? vec3(.38,.43,.48) :
-    mix(vec3(.96,.97,.96), vec3(.34,.46,.60), float(atmo == 2 || atmo == 4 || night > .5));
-  lit *= .82 + smoothstep(lowCut, .82, shape) * .18;
-  return mix(underneath, mix(lit, sky, 1.-exp(-cloudDistance*.00036)), opacity * (atmo == 3 ? .88 : .72));
+// Two distant layers above the flight ceiling. Parallax stays continuous
+// through climbs, and the terrain fades into the same horizon radiance.
+vec3 clouds(vec3 sky, vec3 ray) {
+  if(ray.y<.002)return sky;
+  vec3 lightDir=atmo==1? normalize(vec3(-.37,.135,.93)):normalize(vec3(-.48,.325,.86));
+  float sun=max(dot(ray,lightDir),0.);
+  float h=max(.065,ray.y+.053);
+  vec2 p=(ray.xz/h*(1850.-eye.y*.62)+eye.xz)*.0014+vec2(clock*.009,.0);
+  float wide=fbm(p*.56);
+  vec2 q=p*2.6+wide*2.3;
+  float fluff=fbm(q)+.11*fbm(q*6.);
+  float density=wide*.78+fluff*.46;
+  float mask=smoothstep(atmo==3?.32:.533,atmo==3?.56:.662,density);
+  float rim=smoothstep(-.06,.19,fluff-fbm(q+lightDir.xz*.38));
+  float fade=smoothstep(.002,.115,ray.y);
+  vec3 shade=mix(vec3(.47,.61,.76),vec3(.99,.98,.965),clamp(rim*.56+(1.-density)*.92,0.,1.));
+  if(atmo==1)shade=mix(vec3(.39,.39,.54),vec3(1.1,.795,.54),rim*.8+.26);
+  if(atmo==3)shade*=.49;
+  if(night>.5)shade*=vec3(.14,.216,.31);
+  if(night<.5 && atmo!=3){
+    shade+=vec3(1.,.74,.54)*pow(sun,12.)*(.64-.54*mask);
+    sky+=vec3(1.,.79,.54)*fade*(.27*pow(sun,8.)+1.75*smoothstep(.99958,.9998,sun));
+  }
+  return mix(sky,shade,mask*fade*(night>.5?.44:.89));
 }`;
 
 const skyFragment = `#version 300 es
@@ -160,7 +175,7 @@ ${atmosphereGLSL}
 void main() {
   vec3 ray = normalize(front + right * uv.x * aspect * fov + up * uv.y * fov);
   vec3 sky = skyColor(ray);
-  color = vec4(clouds(sky, sky, ray, 4700.), 1.);
+  color = vec4(clouds(sky,ray), 1.);
 }`;
 
 const surfaceVertex = `#version 300 es
@@ -217,9 +232,13 @@ void main() {
   float distance = length(direction);
   vec3 ray = direction / max(distance, 1.);
   vec3 sky = skyColor(ray);
-  float fogRate = atmo == 3 ? .00052 : .00028;
+  float fogRate = atmo == 3 ? .00068 : .000215;
+  vec3 haze=mix(vec3(.455,.625,.82),sky,.31);
+  if(atmo==1)haze=vec3(.68,.476,.441);
+  if(atmo>=2) haze=sky;
+  sky=mix(haze,sky,smoothstep(1700.,3650.,distance));
   float fog = max(1.-exp(-distance*fogRate), smoothstep(atmo == 3 ? 1600. : 2400., 3850., distance));
-  if (fog > .999) { color = vec4(clouds(sky, sky, ray, distance), 1.); return; }
+  if (fog > .999) { color = vec4(sky, 1.); return; }
   vec3 p = world;
   vec3 surfaceNormal = normalize(normal);
   float footprint = length(fwidth(p.xz));
@@ -273,7 +292,7 @@ void main() {
     vec3 obsidian = mix(vec3(.11,.13,.16), vec3(.24,.27,.32), rockNoise);
     float inside = clamp(smoothstep(.04,.45, -surfaceNormal.y) + (1.-smoothstep(95.,148.,length(q))), 0., 1.);
     float snowCap = smoothstep(135., 295., p.y + (rockNoise - .5) * 44.) * clamp(surfaceNormal.y * 1.15, 0., 1.);
-    float floorFrost = smoothstep(78., 44., p.y) * (1. - smoothstep(80., 138., length(q)));
+    float floorFrost = (1.-smoothstep(44.,78.,p.y)) * (1. - smoothstep(80., 138., length(q)));
     float iceShelf = clamp(inside * (.45 + iceFacet * .45) + floorFrost * .85, 0., 1.);
     c = mix(obsidian, vec3(.84,.92,.96), snowCap * .88);
     c = mix(c, mix(vec3(.36,.68,.84), vec3(.78,.93,.98), iceFacet), iceShelf * .82);
@@ -296,7 +315,10 @@ void main() {
     c = mix(c, map == 0 ? vec3(.22,.48,.42) : vec3(.16,.52,.63), smoothstep(4.,13.,shelves)*.67);
     float swell = fbm(p.xz * .034 + vec2(clock * .08, -clock * .05)) * 2. - 1. + sin(p.x * .07 + p.z * .11 + clock * 1.1) * .35;
     c += smoothstep(.22, .78, swell) * .036 * detail;
-    surfaceNormal = vec3(0.,1.,0.);
+    surfaceNormal = normalize(vec3(swell*.048,1.,sin(swell*7.)*.032));
+    float sheen=pow(1.-abs(ray.y),3.);
+    c=mix(c,sky,.1+sheen*.76);
+    c+=vec3(.92,.9,.81)*pow(max(0.,dot(reflect(ray,surfaceNormal),normalize(vec3(-.37,.45,.93)))),120.)*.57;
   } else {
     float macroWarp = fbm(p.xz * .0048);
     float strata = fbm(vec2(p.y * .042 + macroWarp * 3.1, (p.x * .61 - p.z * .79) * .0035));
@@ -304,19 +326,20 @@ void main() {
     float grain = fbm(p.xz * .079 + vec2(p.y * .014, -p.y * .011)) - .5;
     float grainContrast = .072 * (1.-smoothstep(2.5,12.,footprint));
     if (map == 0) {
-      vec3 canyonFloor = mix(vec3(.24,.28,.19), vec3(.47,.23,.14), smoothstep(11., 46., p.y));
-      c = mix(canyonFloor, vec3(.78,.49,.31), smoothstep(46., 235., p.y));
-      c = mix(c, vec3(.36,.17,.15), slope * .64);
+      vec3 canyonFloor = mix(vec3(.31,.235,.165), vec3(.64,.296,.175), smoothstep(11., 46., p.y));
+      c = mix(canyonFloor, vec3(.96,.644,.382), smoothstep(46., 235., p.y));
+      c = mix(c, vec3(.37,.147,.097), slope * .78);
       c = mix(c, vec3(.84,.67,.47), smoothstep(245., 395., p.y) * (1. - slope * .35) * .68);
       c = mix(c, vec3(.32,.26,.25), smoothstep(415., 545., p.y) * .55);
-      c += (smoothstep(.26, .74, strata) - .5) * .095 * (1.-smoothstep(8.,28.,footprint));
+      c += (smoothstep(.26, .74, strata) - .5) * .23 * (1.-smoothstep(8.,28.,footprint));
     } else {
-      float snow = smoothstep(80., 245., p.y + (stone - .5) * 48.) * (1. - slope * .62);
-      c = mix(vec3(.21,.44,.61), vec3(.85,.92,.95), snow);
+      float snow = smoothstep(40., 135., p.y + (stone - .5) * 76.) * (1.-smoothstep(.15,.58,slope+grain*.22));
+      c = mix(vec3(.14,.238,.324), vec3(.97,.99,1.), snow);
       c = mix(c, vec3(.16,.24,.34), slope * .42);
       c += (strata - .5) * .034 * detail;
     }
-    c += (stone-.5) * .092 * detail + grain * grainContrast;
+    c += (stone-.5) * .21 * detail + grain * grainContrast*1.8;
+    c*=.88+.22*smoothstep(.19,.66,macroWarp+grain*.18);
     if (scorch > .005) {
       float scorchBreakup = fbm(p.xz * .13) * .36 + fbm(p.xz * .37) * .18;
       float charMask = smoothstep(.04, .56, scorch + (scorchBreakup - .22) * scorch);
@@ -341,8 +364,20 @@ void main() {
   }
   vec3 sunDir = atmo == 1 ? normalize(vec3(-.75,.32,.63)) : normalize(vec3(-.59,.71,.38));
   float light = max(0.,dot(surfaceNormal,sunDir));
-  c *= .58 + .42 * light;
-  if (atmo == 1) c *= vec3(1.14, .88, .76);
+  float visibility=1.;
+  if (landmark<.5 && distance<2700.) {
+    for(int i=0;i<7;i++){
+      float d=16.*exp2(float(i)*.85);
+      float hill=textureLod(elevation,elevUv+d*sunDir.xz/elevationSpan,0.).r*${TERRAIN_HEIGHT}.0;
+      visibility=min(visibility,smoothstep(-.15,.085,(p.y+sunDir.y*d+4.-hill)/d));
+    }
+    visibility=mix(visibility,1.,smoothstep(1750.,2700.,distance));
+  }
+  float diffuse=visibility*light;
+  vec3 bounce=vec3(.32,.374,.48)*(.81+.19*surfaceNormal.y);
+  c=c*(bounce+diffuse*vec3(.83,.738,.618)) + (1.-visibility)*vec3(.026,.045,.092);
+
+  if (atmo == 1) c *= vec3(1.18, .94, .86);
   else if (atmo == 3) c *= vec3(.72, .78, .84);
   vec2 shadow = (p.xz - jet.xz + (jet.y - p.y) * vec2(.18,-.12)) / vec2(11.,15.);
   float below = smoothstep(-1.,4.,jet.y-p.y);
@@ -351,7 +386,7 @@ void main() {
   c = mix(c,c*vec3(.51,.65,.86)+vec3(.035,.050,.079), isNight) + emission;
   if (atmo == 4) c += vec3(.02, .09, .08) * max(0., surfaceNormal.y);
   c = mix(c,sky,fog);
-  color = vec4(clouds(c, sky, ray, distance),1.);
+  color = vec4(c,1.);
 }`;
 
 const pointVertex = `#version 300 es
@@ -376,13 +411,19 @@ const pointFragment = `#version 300 es
 precision highp float;
 in vec3 col;
 out vec4 color;
-uniform float night,tintStrength,emissive,opacity;
+uniform float night,tintStrength,emissive,opacity,softness,gate;
 uniform vec3 tint;
 void main(){
-  // Apply the same threshold to every point at a pixel so a dense jet fades as one surface.
+  if(gate>.5){
+    color=vec4(mix(col,tint*mix(.74,1.,col.b),tintStrength)*opacity,1.);
+    return;
+  }
+  float radius=length(gl_PointCoord*2.-1.);
+  if(radius>1.) discard;
   if(opacity<1. && fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))>=opacity) discard;
   vec3 base=mix(col,tint*(.48+col.r*.52),tintStrength);
-  color=vec4(mix(base,base*vec3(.64,.74,.91)+.045,night*(1.-emissive)),1.);
+  float glow=1.-smoothstep(.05,1.,radius);
+  color=vec4(base+max(0.,softness-1.)*glow*.52,mix(1.,glow,clamp(softness,0.,1.)));
 }`;
 
 const trailVertex = `#version 300 es
@@ -435,107 +476,6 @@ function createProgram(
     throw new Error(gl.getProgramInfoLog(prog) || 'Program link error');
   }
   return prog;
-}
-
-export function aircraftPoints(type: number): Float32Array {
-  const plane = planes[type] ?? planes[0];
-  const points: number[] = [];
-  const delta = type === 1;
-  const modern = type === 2;
-  const stealth = type === 3;
-  const twinBoom = type === 4;
-  const step = 0.4;
-
-  function sample(x: number, y: number, z: number): Vec3 | null {
-    const side = Math.abs(x);
-    const noseWidth =
-      z > 6
-        ? Math.max(0, (15 - z) * (stealth ? 0.22 : 0.18))
-        : delta
-          ? 1.85
-          : modern
-            ? 2.05
-            : stealth
-              ? 2.3
-              : twinBoom
-                ? 1.5
-                : 1.32;
-    const body =
-      side ** 2 / Math.max(0.01, noseWidth) ** 2 + (y * y) / (z > 6 ? 0.72 : 1.55) ** 2 < 1 &&
-      z > -10 &&
-      z < 15;
-    const canopy =
-      (x / (modern || stealth ? 1.31 : 0.97)) ** 2 +
-        ((z - 4.7) / 4.2) ** 2 +
-        ((y - 0.68) / 1.44) ** 2 <
-        1 && y > 0.73;
-
-    const wingGeo = AIRCRAFT_WING_GEOMETRY[type] ?? AIRCRAFT_WING_GEOMETRY[0];
-    const span = wingGeo.span;
-    const leading = wingGeo.leadingBase + side * wingGeo.leadingSlope;
-    const trailing = wingGeo.trailingBase + side * wingGeo.trailingSlope;
-
-    const wing =
-      side < span && z < leading && z > trailing && Math.abs(y - WING_Y_OFFSET) < 0.34 - side / 95;
-
-    const elevator =
-      !stealth &&
-      z > -10.8 + side * 0.16 &&
-      z < -6.4 - side * 0.44 &&
-      side < (modern || twinBoom ? 6.4 : 4.5) &&
-      Math.abs(y - 0.02) < 0.25;
-
-    const finOffset = modern ? 2.5 + y * 0.23 : stealth ? 2.1 + y * 0.75 : twinBoom ? 4.2 : 0;
-    const fin =
-      z > -10.5 &&
-      z < -5.5 - y * 0.95 &&
-      Math.abs(side - finOffset) < 0.36 &&
-      y > 0.45 &&
-      y < (modern || stealth ? 3.55 : 4.25);
-
-    const boom =
-      twinBoom &&
-      Math.abs(side - 4.2) < 0.65 &&
-      Math.abs(y + 0.1) < 0.55 &&
-      z > -10.8 &&
-      z < 2.2;
-
-    const intakeX = modern ? 2.45 : delta ? 1.65 : stealth ? 2.1 : twinBoom ? 4.2 : 1.06;
-    const nacelle =
-      z < (modern ? 1.5 : -0.4) &&
-      z > -10.2 &&
-      ((side - intakeX) / (modern ? 1.05 : 0.72)) ** 2 + ((y + 0.5) / 0.83) ** 2 < 1;
-
-    if (!(body || canopy || wing || elevator || fin || nacelle || boom)) return null;
-    if (canopy) return y > 1.5 && x > 0 ? [0.34, 0.66, 0.7] : [0.074, 0.22, 0.28];
-    if (nacelle && z < -9.3) return [0.15, 0.17, 0.19];
-    if ((wing && side > span - 1.45) || (fin && y > 2.82)) return plane.accent;
-    if (wing && side > 3 && side < 4.2 && z > -3.8 && z < -1.2) return [0.8, 0.79, 0.66];
-    const panelLine =
-      Math.abs(z - 3) < 0.22 ||
-      Math.abs(z + 5.4) < 0.21 ||
-      (wing && Math.abs(side - 6.2) < 0.19);
-    const bevel = wing && (z > leading - 0.64 || z < trailing + 0.46) ? 0.83 : 1;
-    const light = (0.58 + (y + 1.4) * 0.12 + (x > 0 ? 0.06 : 0)) * bevel * (panelLine ? 0.77 : 1);
-    const shade = (Math.sin(x * 31 + z * 17 - y * 12) + 1) * 0.022;
-    return [
-      plane.color[0] * light + shade,
-      plane.color[1] * light + shade,
-      plane.color[2] * light + shade,
-    ];
-  }
-
-  for (let y = -1.4; y <= 4.6; y += step) {
-    for (let z = -11; z <= 15; z += step) {
-      for (let x = -13.2; x <= 13.2; x += step) {
-        const color = sample(x, y, z);
-        if (color) {
-          points.push(x * plane.size, y * plane.size, z * plane.size, color[0], color[1], color[2]);
-        }
-      }
-    }
-  }
-  return new Float32Array(points);
 }
 
 type StructureKind =
@@ -620,12 +560,20 @@ function buildStructurePoints(kind: StructureKind): Float32Array {
   }
   if (kind === 'ring' || kind === 'rearm') {
     const col: Vec3 = kind === 'rearm' ? [0.22, 1.0, 0.62] : [1.0, 0.82, 0.24];
-    const segs = 36;
-    for (let i = 0; i < segs; i++) {
-      const a = (i / segs) * Math.PI * 2;
-      pts.push(Math.cos(a) * 28, Math.sin(a) * 28, 0, col[0], col[1], col[2]);
-      if (i % 3 === 0) {
-        pts.push(Math.cos(a) * 32, Math.sin(a) * 32, 0, 1, 1, 1);
+    // A continuous gate with a light strip, beveled rim and twelve outward tabs.
+    const sector = (i:number, inner:number, outer:number, z:number, shade:Vec3) => {
+      const a=i*Math.PI/60, b=(i+1)*Math.PI/60;
+      for(const [angle,r] of [[a,inner],[a,outer],[b,outer],[b,outer],[b,inner],[a,inner]]) {
+        pts.push(Math.cos(angle)*r,Math.sin(angle)*r,z,...shade);
+      }
+    };
+    for(let i=0;i<120;i++){
+      sector(i,27.3,28.25,0,col);
+      sector(i,28.25,28.57,0,[1,1,.95]);
+      if(i%10<3) sector(i,28.91,29.5,0,col);
+      const a=i*Math.PI/60,b=(i+1)*Math.PI/60;
+      for(const [angle,z] of [[a,-.39],[a,.39],[b,.39],[b,.39],[b,-.39],[a,-.39]]){
+        pts.push(Math.cos(angle)*27.3,Math.sin(angle)*27.3,z,...scale(col,.8));
       }
     }
     return new Float32Array(pts);
@@ -756,7 +704,7 @@ export class Renderer {
   instances: WebGLBuffer;
   origins: Float32Array;
   models: BufferHandle[];
-  flame: BufferHandle;
+  jet: WebGLProgram;
   structures: Map<string, BufferHandle>;
   effects: Map<string, BufferHandle>;
   locations: Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>;
@@ -779,7 +727,7 @@ export class Renderer {
     this.canvas = canvas;
     const gl = canvas.getContext('webgl2', {
       antialias: true,
-      alpha: false,
+      alpha: true,
       powerPreference: 'high-performance',
     });
     if (!gl) {
@@ -827,15 +775,20 @@ export class Renderer {
     gl.bindVertexArray(null);
 
     this.origins = new Float32Array((Math.ceil(mapRadius / patchSize) * 2 + 3) ** 2 * 2);
-    this.models = planes.map((_, index) => this.buffer(aircraftPoints(index)));
-    this.flame = this.buffer(
-      new Float32Array([
-        0, 0, 0, 1, 0.34, 0.05,
-        0, 0, -1, 1, 0.55, 0.09,
-        0, 0, -2, 1, 0.82, 0.3,
-        0, 0, -3, 1, 0.35, 0.06,
-      ])
-    );
+    this.jet = createProgram(gl, jetVertex, jetFragment);
+    this.models = planes.map((_, index) => {
+      const data = airframe(index);
+      const vao = gl.createVertexArray()!;
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      for (const [slot, width, offset] of [[0, 3, 0], [1, 3, 12], [2, 1, 24]]) {
+        gl.enableVertexAttribArray(slot);
+        gl.vertexAttribPointer(slot, width, gl.FLOAT, false, 28, offset);
+      }
+      gl.bindVertexArray(null);
+      return { vao, count: data.length / 7 };
+    });
 
     this.structures = new Map([
       ['radar', this.buffer(buildStructurePoints('radar'))],
@@ -1212,7 +1165,9 @@ export class Renderer {
   ): void {
     const gl = this.gl;
     if (gl.isContextLost()) return;
-    const pixelScale = Math.min(1, target / innerWidth, (target * 0.85) / innerHeight);
+    const pixelScale = state.showroom
+      ? Math.min(devicePixelRatio, 2400 / innerWidth, 1800 / innerHeight)
+      : Math.min(devicePixelRatio, target / innerWidth, (target * 0.85) / innerHeight);
     const width = Math.max(1, Math.round(innerWidth * pixelScale));
     const height = Math.max(1, Math.round(innerHeight * pixelScale));
     if (this.canvas.width !== width || this.canvas.height !== height) {
@@ -1222,15 +1177,27 @@ export class Renderer {
     gl.viewport(0, 0, width, height);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (state.showroom) {
+      this.drawJets(camera, state, time, objects);
+      return;
+    }
     gl.depthMask(false);
     this.setup(this.sky, camera, state, time);
     gl.bindVertexArray(this.skyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.depthMask(true);
     this.drawSurfaces(camera, state, time, objects, width / height);
+    this.drawJets(camera, state, time, objects);
     this.setup(this.points, camera, state, time);
-    for (const object of objects) this.draw(object);
+    for (const object of objects) if (object.kind && this.structures.has(object.kind)) this.draw(object);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    for (const object of objects) if (object.kind && this.effects.has(object.kind)) this.draw(object);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
 
     if (trails.length > 0) {
       this.setup(this.trailProgram, camera, state, time);
@@ -1271,15 +1238,45 @@ export class Renderer {
     gl.drawArrays(gl.LINE_STRIP, count, count);
   }
 
+  private drawJets(camera: CameraState, state: RenderState, time: number, objects: RenderObject[]) {
+    const { gl, jet } = this;
+    this.setup(jet, camera, state, time);
+    const studio = Boolean(state.showroom);
+    const portrait = innerWidth < 720 && innerHeight > innerWidth;
+    this.uniform(jet, 'studio', Number(studio));
+    // Shift the pivot slightly as the long nose swings across the frame.
+    const drift = Math.min(0, camera.front[0]) * .105;
+    this.uniform(jet, 'offset', !studio ? [0, 0] : portrait ? [.055 + drift, .15] : [.335 + drift, .135]);
+    this.uniform(jet, 'lightDir', studio ? [-.41,.65,-.79] :
+      state.atmosphere === 'golden' ? [-.75,.32,.63] : [-.59,.71,.38]);
+    for (const obj of objects) {
+      if (obj.kind) continue;
+      const spec = planes[obj.type ?? 0] ?? planes[0];
+      const {front,rolledRight,rolledUp} = aircraftBasis(obj.yaw ?? 0, obj.pitch ?? 0, obj.roll ?? 0);
+      const size = spec.size * (obj.scale ?? 1);
+      this.uniform(jet, 'origin', obj.pos);
+      this.uniform(jet, 'axisX', scale(rolledRight, size));
+      this.uniform(jet, 'axisY', scale(rolledUp, size));
+      this.uniform(jet, 'axisZ', scale(front, size));
+      const finish = obj.livery ? finishFor(spec,obj.livery) : spec;
+      this.uniform(jet, 'paint', finish.color);
+      this.uniform(jet, 'accent', obj.tint ?? finish.accent);
+      this.uniform(jet, 'span', AIRCRAFT_WING_GEOMETRY[spec.id].span);
+      this.uniform(jet, 'boost', obj.boost ?? 0);
+      this.uniform(jet, 'opacity', obj.opacity ?? 1);
+      const model = this.models[spec.id];
+      gl.bindVertexArray(model.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, model.count);
+    }
+    gl.bindVertexArray(null);
+  }
+
   draw(object: RenderObject): void {
     const gl = this.gl;
-    const isFlame = object.kind === 'flame';
     const structure = object.kind ? this.structures.get(object.kind) : undefined;
     const effect = object.kind ? this.effects.get(object.kind) : undefined;
-    const planeType = object.type ?? 0;
-    const model =
-      structure ?? effect ?? (isFlame ? this.flame : this.models[planeType] ?? this.models[0]);
-
+    const model = structure ?? effect;
+    if (!model) return;
     const { front, rolledRight, rolledUp } = aircraftBasis(
       object.yaw || 0,
       object.pitch || 0,
@@ -1287,28 +1284,24 @@ export class Renderer {
     );
     const modelScale = object.scale ?? 1;
 
-    const pointSize = structure
-      ? object.size ?? 3.4
-      : effect
-        ? object.size ?? 3
-        : isFlame
-          ? 1.5
-          : 0.5 * (planes[planeType]?.size ?? 1);
-
+    const gate = object.kind === 'ring' || object.kind === 'rearm';
+    const pointSize = object.size ?? (structure ? 3.4 : 3);
     const values: Record<string, number | Vec3> = {
       origin: object.pos,
       axisX: scale(rolledRight, modelScale),
       axisY: scale(rolledUp, modelScale),
       axisZ: scale(front, modelScale),
       size: pointSize,
-      emissive: Number(Boolean(effect || isFlame || structure)),
+      emissive: 1,
+      softness: effect && (object.kind === 'smoke' || object.kind === 'debris') ? 1 : effect ? 2 : 0,
       tintStrength: Number(Boolean(object.tint)),
       tint: object.tint ?? [0, 0, 0],
-      opacity: object.opacity ?? 1,
+      gate: Number(gate),
+      opacity: object.opacity ?? (gate && pointSize < 3 ? .87 : 1),
     };
     for (const [name, value] of Object.entries(values)) this.uniform(this.points, name, value);
     gl.bindVertexArray(model.vao);
-    gl.drawArrays(gl.POINTS, 0, model.count);
+    gl.drawArrays(gate ? gl.TRIANGLES : gl.POINTS, 0, model.count);
   }
 }
 

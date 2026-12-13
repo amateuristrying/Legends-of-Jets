@@ -24,14 +24,21 @@ export function cannonLead(from, target) {
   return target.pos.map((value, i) => value + velocity[i] * time);
 }
 
+// Keep the chase camera and projected HUD coordinates in agreement on every display.
+export function chaseFraming(flight, aspect) {
+  const base = [42, 53, 62, 55, 60][flight.type] ?? 53;
+  const distance = base * Math.max(1, .95 / Math.max(.4,aspect)) + flight.boost * 8;
+  return { distance, rise: distance * .345, lift: distance * .181, fov: .56 + flight.boost * .085 };
+}
+
 export function trackLock(current, targets, flight, dt, view, visible) {
   if (!targets.length) return current.target ? { target: null, progress: 0 } : current;
   const nose = heading(flight.yaw, flight.pitch);
-  const chaseDistance = 64 + flight.boost * 9;
+  const {distance:chaseDistance,rise,lift,fov:chaseFov} = chaseFraming(flight,view.aspect);
   const eye = nose.map((value, i) => value * (view.cockpit ? 4 : -chaseDistance) +
-    (i === 1 ? (view.cockpit ? 3 : 15) : 0));
+    (i === 1 ? (view.cockpit ? 3 : rise) : 0));
   const cameraPitch = view.cockpit ? flight.pitch : Math.atan2(
-    nose[1] * (chaseDistance + 15) - 11,
+    nose[1] * (chaseDistance + 15) - rise + lift,
     Math.cos(flight.pitch) * (chaseDistance + 15)
   );
   const front = heading(flight.yaw, cameraPitch);
@@ -39,7 +46,7 @@ export function trackLock(current, targets, flight, dt, view, visible) {
   const up = [-front[1] * Math.sin(flight.yaw), Math.cos(cameraPitch), -front[1] * Math.cos(flight.yaw)];
   const roll = view.cockpit ? flight.roll : flight.bank * 0.16;
   const sin = Math.sin(roll), cos = Math.cos(roll);
-  const fov = view.cockpit ? 0.74 : 0.59 + flight.boost * 0.06;
+  const fov = view.cockpit ? 0.74 : chaseFov;
   const project = offset => {
     const relative = subtract(offset, eye);
     const depth = dot(relative, front);

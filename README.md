@@ -4,6 +4,22 @@ An atmospheric **WebGL2** aerial combat and free-flight game built with **Vite +
 
 ---
 
+## Flight deck
+
+![The starter jet approaching the first gold gate above Ember Canyon](docs/Skyline-Sprint.jpg)
+
+[Watch all five aircraft in the hangar preview](docs/Legends-of-Jets-preview.mp4) · [Fly over Frostline Reach](docs/Frostline-Reach.jpg)
+
+These previews use the game’s aircraft and terrain rendered offscreen with the HUD hidden. The video adds aircraft names over the hangar backdrop.
+
+Drag the aircraft to inspect it. Use the arrows to cycle through your unlocked fleet. Each plane remembers its own livery. The hangar and flight renderer share the same WebGL2 aircraft geometry, including reflective glass, wing panels and animated exhaust.
+
+- Select a mode and choose **Play**. The campaign opens at your first unfinished mission.
+- For a first flight, try **Time Trials → Skyline Sprint**. Fly through ten gold gates above Ember Canyon. White gates show upcoming turns. Each split compares against the corresponding checkpoint in your fastest completed run.
+- On touchscreens, drag the left stick to steer. The right buttons support simultaneous input.
+- In a solo session, press **Escape** or **Pause** for restart and **Photo mode**. Drag to orbit, adjust zoom and tilt, and choose **Save PNG** for a frame without the HUD. The flight stays paused when you leave photo mode.
+- New pilots start with **Auto** render detail. It adjusts the 3D buffer between 640 and 1920 pixels wide, within display limits. The HUD renders separately. Existing manual preferences are kept.
+
 ## Key Features
 
 ### World, Landmarks & Deformable Terrain
@@ -34,7 +50,7 @@ An atmospheric **WebGL2** aerial combat and free-flight game built with **Vite +
 ### Game Modes
 * **30-Level Campaign (5 Acts)**: *Act I: Dead Air*, *Act II: Northern Crossing*, *Act III: Scorched Horizon*, *Act IV: Arctic Siege*, and *Act V: Legends of the Sky* — spanning 11 mission archetypes including canyon dogfights, Ridge Station defense, tunnel runs, low-ceiling stealth, convoy escort extraction, SEAD ground strikes, relay blitz, survival waves, and 5 distinct Ace Boss encounters (`CINDER-1`, `GLACIER-1`, `PYRE`, `SUBZERO`, `SOVEREIGN`).
 * **Bot Skirmish**: Configurable `1v1`, `1v3`, `2v2`, and `3v3` skirmishes against Standard, Veteran, or Ace AI across both maps and 5 atmosphere presets (`day`, `golden`, `night`, `storm`, `aurora`).
-* **Ring Time Trials**: 8-ring high-speed precision circuits through Ashmouth Caldera and Glacier Vault with personal-best persistence.
+* **Ring Time Trials**: Skyline Sprint and two 8-ring precision circuits through Ashmouth Caldera and Glacier Vault, with personal bests and split times.
 * **Endless Wave Survival**: Escalating hostile waves with mid-air rearm rings and the central volcano depot.
 * **Free Flight (*Endless*)**: Open exploration and practice across both maps.
 * **Instant Mission Retry**: Failed sorties in Campaign, Time Trial, or Survival transition directly to debrief with one-click or `Space` instant relaunch.
@@ -134,3 +150,8 @@ npx wrangler deploy
 No authentication provider, database setup, or environment variables are required. The included Wrangler configuration creates the Durable Object classes. The application uses their memory without writing Crew data to disk.
 
 To keep `legends-of-jets.pages.dev`, open the Pages project’s **Settings → Bindings → Add → Service binding**. Set the Production variable name to `CREW_BACKEND` and select the `legends-of-jets` Worker. In the Pages build settings, use `npm run build` and output directory `dist`, then redeploy Pages. The [Crew status endpoint](https://legends-of-jets.pages.dev/api/crew/status) should return `{"available":true}` when the binding is connected. You can also play directly at the Worker URL that Wrangler prints.
+
+
+## Local assets
+
+The alpine backdrop and flight-mode art are original images bundled under `src/art`. The five aircraft thumbnails are renders of the game meshes. Archivo is bundled under the SIL Open Font License in `public/Archivo-LICENSE.txt`. Standalone builds embed the assets so solo flight works offline. Crew requires its Worker backend.

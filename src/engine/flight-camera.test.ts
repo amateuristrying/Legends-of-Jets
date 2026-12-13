@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advanceFlightCamera, sampleFlightCamera } from './flight-camera';
+import { advanceFlightCamera, sampleFlightCamera, photoCamera, DEFAULT_PHOTO } from './flight-camera';
 import { newFlight } from './flight';
 import type { Vec3 } from './types';
 import { dist3, sub } from './world';
@@ -35,5 +35,18 @@ describe('flight camera handoff', () => {
     expect(dist3(reversing.eye, moved.eye)).toBeLessThan(1);
     expect(advanceFlightCamera(reverse, false, 2)).toBe(0);
     expect(advanceFlightCamera(progress, true, 2)).toBe(1);
+  });
+});
+
+describe('photo camera', () => {
+  it('orbits and zooms without changing the frozen aircraft pose', () => {
+    const plane = newFlight(2,[0,640,0]);
+    const before = structuredClone(plane);
+    const left = photoCamera(plane,DEFAULT_PHOTO,0,1.6);
+    const right = photoCamera(plane,{...DEFAULT_PHOTO,angle:1.13,zoom:1.5},0,1.6);
+    expect(right.eye[0]).toBeCloseTo(-left.eye[0]);
+    expect(right.fov).toBeLessThan(left.fov);
+    expect(left.target).toEqual(plane.pos);
+    expect(plane).toEqual(before);
   });
 });

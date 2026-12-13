@@ -160,7 +160,7 @@ export interface WingtipOffset {
 export const WING_Y_OFFSET = -0.26;
 export const TRAIL_MAX_AGE = 1.45;
 
-// Shared wing silhouette parameters matching aircraftPoints() for all 5 airframes
+// Shared wing silhouette parameters matching airframe() for all 5 airframes
 export const AIRCRAFT_WING_GEOMETRY: readonly WingGeometry[] = [
   // 0: Needle F-5
   { span: 8.6, leadingBase: 2.5, leadingSlope: -0.48, trailingBase: -4.9, trailingSlope: 0.13 },

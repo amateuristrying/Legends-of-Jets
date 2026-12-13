@@ -401,7 +401,7 @@ export function drawCombatHud(
   }
 
   // Main gun crosshair
-  if (aim && mission.phase !== 'complete') {
+  if (aim && mission.phase !== 'complete' && mission.mode !== 'timetrial') {
     const [x, y] = aim;
     const r = Math.max(7, height * 0.016);
     const locked = mission.lockProgress >= 1;
@@ -526,6 +526,9 @@ export function drawCombatHud(
     if (pt) {
       const rx = clamp(pt[0], 20, width - 24);
       const ry = clamp(pt[1], 20, height - 24);
+      ctx.save();
+      ctx.shadowColor = '#071727';
+      ctx.shadowBlur = 4;
       ctx.strokeStyle = col;
       ctx.fillStyle = col;
       ctx.beginPath();
@@ -541,6 +544,7 @@ export function drawCombatHud(
         Math.min(rx + 9, width - 78),
         ry + 3
       );
+      ctx.restore();
     } else {
       drawEdgeArrow(ctx, activeRing.pos, camera, width, height, col, activeRing.isRearm ? 'REARM' : 'RING');
     }
@@ -550,7 +554,7 @@ export function drawCombatHud(
   const depotPos = centralRefuelPosition(map);
   const depotDist = Math.round(dist3(flight.pos, depotPos));
   const depotPt = project(depotPos, camera, width, height);
-  if (depotPt) {
+  if (depotPt && mission.mode !== 'timetrial' && (depotDist<600 || flight.lowFuel)) {
     const dx = clamp(depotPt[0], 22, width - 24);
     const dy = clamp(depotPt[1], 22, height - 24);
     const depotColor = flight.lowFuel || flight.flameout ? '#58ffd7' : '#45ffd2bb';

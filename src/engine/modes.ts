@@ -10,6 +10,7 @@ import type {
   MedalRank,
   MissionState,
   RingCheckpoint,
+  TrialCourse,
   SkirmishConfig,
   Vec3,
 } from './types';
@@ -41,6 +42,34 @@ import {
   updateShots,
 } from './combat';
 import { getCampaignLevel, RELAYS, relayPosition } from './campaign';
+
+export const SKYLINE_START: Vec3 = [-620, 540, -1640];
+
+export function skylineRings(): RingCheckpoint[] {
+  // A straight lead-in followed by progressively tighter changes in direction.
+  return [
+    [-620,540,-1340],[-620,540,-1030],[-490,565,-710],[-290,630,-420],
+    [-100,665,-100],[165,600,190],[260,525,510],[130,490,810],
+    [-120,530,1070],[-200,590,1390],
+  ].map(([x,y,z],i)=>({id:i+1,pos:[x,y,z],radius: i<4 ? 92 : 78,passed:false}));
+}
+
+export function gateYaw(rings: RingCheckpoint[], index: number): number {
+  const entry = (rings[index - 1] ?? rings[index]).pos;
+  const exit = (rings[index + 1] ?? rings[index]).pos;
+  return Math.atan2(exit[0]-entry[0], exit[2]-entry[2]);
+}
+
+// Sweep the segment through the same plane used by the rendered gate.
+// Approaching the rim or flying alongside it does not count as a crossing.
+export function crossesGate(gate: RingCheckpoint, yaw: number, before: Vec3, after: Vec3): boolean {
+  const nx = Math.sin(yaw), nz = Math.cos(yaw);
+  const side = (p: Vec3) => (p[0]-gate.pos[0])*nx + (p[2]-gate.pos[2])*nz;
+  const a = side(before), b = side(after);
+  if(a*b > 0 || a === b) return false;
+  const crossing = add(before,scale(sub(after,before),a/(a-b)));
+  return dist3(gate.pos,crossing) <= gate.radius;
+}
 
 export function buildCalderaRings(): RingCheckpoint[] {
   const vy = VOLCANO.tunnelAltitude;
@@ -235,7 +264,7 @@ export function createMission(
   opts?: {
     levelId?: number;
     skirmish?: SkirmishConfig;
-    timeTrialCourse?: 'caldera' | 'glacier';
+    timeTrialCourse?: TrialCourse;
     map?: number;
   }
 ): MissionState {
@@ -377,9 +406,11 @@ export function createMission(
     const course = opts?.timeTrialCourse ?? 'caldera';
     base.timeTrialCourse = course;
     base.phase = 'rings';
-    base.rings = course === 'caldera' ? buildCalderaRings() : buildGlacierRings();
+    base.trialSplits = [];
+    base.rings = course === 'skyline' ? skylineRings() : course === 'caldera' ? buildCalderaRings() : buildGlacierRings();
     tell(
       base,
+      course === 'skyline' ? 'SKYLINE • Follow the gold gates. The next turn is marked in white.' :
       course === 'caldera'
         ? 'CALDERA TIME TRIAL • Thread all 8 volcanic rings!'
         : 'GLACIER VAULT TRIAL • Thread all 8 arctic rings!'
@@ -646,14 +677,21 @@ export function stepMission(
   if (flight.death <= 0 && mission.rings.length > 0 && mission.phase !== 'failed') {
     if (mission.phase === 'rings') {
       const nextRing = mission.rings[mission.nextRingIndex];
-      if (nextRing && !nextRing.passed && dist3(flight.pos, nextRing.pos) <= nextRing.radius) {
+      const passed = nextRing && (mission.timeTrialCourse === 'skyline'
+        ? crossesGate(nextRing,gateYaw(mission.rings,mission.nextRingIndex),previousPos,flight.pos)
+        : dist3(flight.pos, nextRing.pos) <= nextRing.radius);
+      if (passed && !nextRing.passed) {
         nextRing.passed = true;
         mission.nextRingIndex++;
+        mission.trialSplits?.push(mission.time);
         ringPassed = true;
-        tell(mission, `CHECKPOINT ${mission.nextRingIndex} / ${mission.rings.length}`);
+        const best = mission.trialBestSplits?.[mission.nextRingIndex-1];
+        const split = best ? mission.time - best : 0;
+        const comparison = best ? ` · ${split > 0 ? '+' : ''}${split.toFixed(2)}s vs best` : '';
+        tell(mission, `CHECKPOINT ${mission.nextRingIndex} / ${mission.rings.length}${comparison}`);
         if (mission.nextRingIndex >= mission.rings.length) {
           mission.phase = 'complete';
-          mission.rank = computeRank(mission.time, mission.level?.parTimeSec ?? 95, hullRatio);
+          mission.rank = computeRank(mission.time, mission.level?.parTimeSec ?? (mission.timeTrialCourse === 'skyline' ? 32 : 95), hullRatio);
           tell(mission, `COURSE COMPLETE • ${mission.time.toFixed(1)}s`);
         }
       }

@@ -53,6 +53,10 @@ export const CrewModal: React.FC<Props> = ({
   };
 
   useEffect(() => {
+    if(location.protocol === 'file:') {
+      setAvailable(false);
+      return;
+    }
     const prevLobby = crew.onLobby;
     const prevStatus = crew.onStatus;
     crew.onLobby = (l) => {

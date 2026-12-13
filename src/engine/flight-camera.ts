@@ -1,3 +1,4 @@
+import { chaseFraming } from '../../shared/combat-rules.js';
 import type { FlightState, Vec3 } from './types';
 import { add, AIRCRAFT_WING_GEOMETRY, clamp, forward, mix, norm, planes, scale, solidAt, sub } from './world';
 
@@ -60,13 +61,13 @@ export function sampleFlightCamera(
   const cockpit: CameraPose = { eye: cockpitEye, target: add(cockpitEye, front), roll: flight.roll, fov: 0.74 };
   if (progress >= 1) return { ...cockpit, exteriorOpacity, cockpitOpacity };
 
-  const chaseDistance = 64 + flight.boost * 9;
-  const chaseEye = add(flight.pos, add(scale(front, -chaseDistance), [jitter[0], 15 + jitter[1], 0]));
+  const {distance: chaseDistance, rise, lift, fov} = chaseFraming(flight, aspect);
+  const chaseEye = add(flight.pos, add(scale(front, -chaseDistance), [jitter[0], rise + jitter[1], 0]));
   const chase: CameraPose = {
     eye: clearEye(flight.pos, chaseEye, map),
-    target: add(flight.pos, add(scale(front, 15), [0, 4, 0])),
+    target: add(flight.pos, add(scale(front, 15), [0, lift, 0])),
     roll: flight.bank * 0.16,
-    fov: 0.59 + flight.boost * 0.06,
+    fov,
   };
   if (progress <= 0) return { ...chase, exteriorOpacity, cockpitOpacity };
 
@@ -74,7 +75,7 @@ export function sampleFlightCamera(
   const span = (AIRCRAFT_WING_GEOMETRY[flight.type] ?? AIRCRAFT_WING_GEOMETRY[0]).span;
   const closeFov = 0.49;
   const closeDistance = clamp(size * (5 + span / (0.79 * closeFov * Math.max(0.85, aspect))),
-    16 * size, chaseDistance * 0.82);
+    14 * size, chaseDistance * 0.30);
   const closeEye = add(flight.pos, add(scale(front, -closeDistance), [jitter[0] * 0.4, 6 * size + jitter[1] * 0.4, 0]));
   const close: CameraPose = {
     eye: clearEye(flight.pos, closeEye, map),
@@ -86,4 +87,22 @@ export function sampleFlightCamera(
     ? blendCamera(flight.pos, chase, close, approach, map)
     : progress <= HANDOFF ? close : blendCamera(flight.pos, close, cockpit, cockpitOpacity, map);
   return { ...camera, exteriorOpacity, cockpitOpacity };
+}
+
+export interface PhotoPose {
+  angle: number;
+  elevation: number;
+  zoom: number;
+  tilt: number;
+}
+
+export const DEFAULT_PHOTO: PhotoPose = {angle: -1.13, elevation: .31, zoom: 1, tilt: 0};
+
+export function photoCamera(flight:FlightState, pose:PhotoPose, map:number, aspect:number): CameraPose {
+  const distance = 46 * (planes[flight.type]?.size ?? 1);
+  const target = flight.pos;
+  const direction = forward(flight.yaw + pose.angle, pose.elevation);
+  const eye = clearEye(target, add(target, scale(direction, distance)), map);
+  const fov = Math.max(.31, .48 / aspect) / pose.zoom;
+  return {eye, target, roll: pose.tilt, fov};
 }

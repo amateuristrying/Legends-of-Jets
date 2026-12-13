@@ -53,6 +53,8 @@ export const PilotLogModal: React.FC<Props> = ({ pilotLog, onClose }) => {
           <div className="kpi-card">
             <small>TIME TRIALS</small>
             <strong style={{ fontSize: 18 }}>
+              Skyline · {pilotLog.bestTimeTrials.skyline ? pilotLog.bestTimeTrials.skyline.toFixed(2)+'s' : '—'}
+              <br />
               Caldera: {pilotLog.bestTimeTrials.caldera ? `${pilotLog.bestTimeTrials.caldera.toFixed(1)}s` : '—'}
               <br />
               Glacier: {pilotLog.bestTimeTrials.glacier ? `${pilotLog.bestTimeTrials.glacier.toFixed(1)}s` : '—'}

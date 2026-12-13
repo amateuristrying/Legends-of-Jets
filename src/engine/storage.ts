@@ -1,3 +1,4 @@
+import { finishCount } from './livery';
 import type { GameSettings, KeyBindings, MedalRank, PilotLog } from './types';
 import { clamp, maps, planes } from './world';
 
@@ -21,11 +22,12 @@ export const DEFAULT_BINDINGS: KeyBindings = {
 };
 
 export const DEFAULT_SETTINGS: GameSettings = {
+  liveries: {},
   map: 0,
   atmosphere: 'day',
   night: false,
   plane: 0,
-  quality: 640,
+  quality: 'auto',
   sound: true,
   music: true,
   volume: 0.45,
@@ -53,17 +55,22 @@ export const DEFAULT_PILOT_LOG: PilotLog = {
 export function loadSettings(): GameSettings {
   const result: GameSettings = {
     ...DEFAULT_SETTINGS,
+    liveries: {},
     bindings: { ...DEFAULT_BINDINGS },
   };
   try {
     const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+    for(const plane of planes){
+      const finish=raw.liveries?.[plane.id];
+      if(Number.isInteger(finish) && finish>=0 && finish<finishCount) result.liveries[plane.id]=finish;
+    }
     if (typeof raw.map === 'number' && maps[raw.map]) result.map = raw.map;
     if (['day', 'golden', 'night', 'storm', 'aurora'].includes(raw.atmosphere)) {
       result.atmosphere = raw.atmosphere;
     }
     if (typeof raw.night === 'boolean') result.night = raw.night;
     if (typeof raw.plane === 'number' && planes[raw.plane]) result.plane = raw.plane;
-    if ([480, 640, 800].includes(raw.quality)) result.quality = raw.quality;
+    if (['auto', 480, 640, 800, 1280, 1920].includes(raw.quality)) result.quality = raw.quality;
     if (typeof raw.sound === 'boolean') result.sound = raw.sound;
     if (typeof raw.music === 'boolean') result.music = raw.music;
     if (typeof raw.volume === 'number') result.volume = clamp(raw.volume, 0, 1);
@@ -115,6 +122,7 @@ export function loadPilotLog(): PilotLog {
     if (raw.bestTimeTrials && typeof raw.bestTimeTrials === 'object') {
       result.bestTimeTrials = raw.bestTimeTrials;
     }
+    if (raw.bestSplits && typeof raw.bestSplits === 'object') result.bestSplits = raw.bestSplits;
     if (typeof raw.bestSurvivalWave === 'number') result.bestSurvivalWave = raw.bestSurvivalWave;
     if (typeof raw.bestSurvivalKills === 'number') result.bestSurvivalKills = raw.bestSurvivalKills;
   } catch {
@@ -183,4 +191,14 @@ export function findNewlyUnlockedPlanes(before: PilotLog, after: PilotLog): numb
   return planes
     .filter((p) => !isPlaneUnlocked(p.id, before) && isPlaneUnlocked(p.id, after))
     .map((p) => p.id);
+}
+
+export function recordTrial(log: PilotLog, course: import('./types').TrialCourse, splits: number[]): PilotLog {
+  const time = splits.at(-1);
+  if (!time || time >= (log.bestTimeTrials[course] ?? Infinity)) return log;
+  return {
+    ...log,
+    bestTimeTrials: {...log.bestTimeTrials, [course]: time},
+    bestSplits: {...log.bestSplits, [course]: [...splits]},
+  };
 }

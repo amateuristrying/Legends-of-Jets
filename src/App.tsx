@@ -1,3 +1,7 @@
+import { FlightResolution } from './engine/resolution';
+import { PhotoMode } from './components/PhotoMode';
+import { drawFlightCues } from './engine/instruments';
+import { TouchControls } from './components/TouchControls';
 import { DIFFICULTY_LABELS } from '../shared/combat-rules.js';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
@@ -10,13 +14,12 @@ import type {
   MissionState,
   PilotLog,
   SkirmishConfig,
+  TrialCourse,
   Vec3,
 } from './engine/types';
 import {
-  add,
   centralRefuelPosition,
   clamp,
-  forward,
   GLACIER_VAULT,
   height,
   maps,
@@ -24,19 +27,18 @@ import {
   pruneTrail,
   recordTrailSample,
   resetTerrainDamage,
-  scale,
   solidAt,
   VOLCANO,
   wingtipPositions,
 } from './engine/world';
 import { cameraAt, Renderer, type CameraState, type RenderObject, type RenderTrail, type TrailSample } from './engine/renderer';
 import { interpolateFlight, newFlight, SIM_STEP, stepFlight, views } from './engine/flight';
-import { advanceFlightCamera, sampleFlightCamera } from './engine/flight-camera';
+import { advanceFlightCamera, sampleFlightCamera, photoCamera, DEFAULT_PHOTO } from './engine/flight-camera';
 import { drawCockpit } from './engine/cockpit';
 import { drawCombatHud, Radar } from './engine/radar';
 import { BOSS_PROFILE_LABELS, missileWarning } from './engine/combat';
 import { CAMPAIGN_LEVELS, getCampaignLevel, RELAYS, relayPosition } from './engine/campaign';
-import { createMission, selectRelay, stepMission } from './engine/modes';
+import { createMission, selectRelay, stepMission, gateYaw, SKYLINE_START } from './engine/modes';
 import { TacticalAudio } from './engine/audio';
 import {
   findNewlyUnlockedPlanes,
@@ -44,6 +46,7 @@ import {
   loadPilotLog,
   loadSettings,
   recordCampaignClear,
+  recordTrial,
   resetPilotLog,
   savePilotLog,
   saveSettings,
@@ -68,6 +71,7 @@ type ModalId =
   | 'pilotlog'
   | 'crew'
   | 'pause'
+  | 'photo'
   | 'debrief'
   | 'crew-results';
 
@@ -171,6 +175,15 @@ function buildFlightHelpText(s: GameSettings, hasGamepad: boolean): string {
   return `${steer} · ${boost} boost · ${brake} brake · ${formatBindingKey(b.roll)} roll · ${formatBindingKey(b.view)} view · ${gun} gun · ${missile} missile · ${rocket} rocket · ${flare} flare · ${formatBindingKey(b.map)} map`;
 }
 
+function activeGamepad() {
+  try {
+    return navigator.getGamepads?.().find(pad=>pad?.connected);
+  } catch {
+    // Embedded previews can disable the gamepad permission.
+    return undefined;
+  }
+}
+
 export const App: React.FC = () => {
   const uiRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<HTMLCanvasElement | null>(null);
@@ -180,6 +193,12 @@ export const App: React.FC = () => {
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
   const [pilotLog, setPilotLog] = useState<PilotLog>(() => loadPilotLog());
   const [scene, setScene] = useState<'hangar' | 'flight'>('hangar');
+  const [modeIndex, setModeIndex] = useState(0);
+  const orbit = useRef(0);
+  const photo = useRef({...DEFAULT_PHOTO});
+  const savePhoto = useRef(false);
+  const stick = useRef<[number,number]>([0,0]);
+  const lastAudio = useRef({sound:true,music:true});
   const [modal, setModal] = useState<ModalId>(null);
   const [loading, setLoading] = useState(true);
   const [loadStatus, setLoadStatus] = useState('Preparing terrain and aircraft…');
@@ -187,12 +206,10 @@ export const App: React.FC = () => {
   const [mapVisible, setMapVisible] = useState(true);
   const [viewIndex, setViewIndex] = useState(0);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const [trialCount,setTrialCount] = useState(0);
+  const trialReady = useRef(0);
   const [newlyUnlockedPlanes, setNewlyUnlockedPlanes] = useState<number[]>([]);
-  const [hasGamepad, setHasGamepad] = useState<boolean>(() =>
-    typeof navigator !== 'undefined' && navigator.getGamepads
-      ? Array.from(navigator.getGamepads()).some(Boolean)
-      : false
-  );
+  const [hasGamepad, setHasGamepad] = useState(()=>Boolean(activeGamepad()));
   const [skirmishCfg, setSkirmishCfg] = useState<SkirmishConfig>({
     map: 0,
     atmosphere: 'day',
@@ -278,6 +295,7 @@ export const App: React.FC = () => {
       if (m.mode === 'crew' && crewLatestRef.current) return crewLatestRef.current.rules.map;
       if (m.mode === 'story' && m.level) return m.level.map;
       if (m.mode === 'skirmish' && m.skirmishConfig) return m.skirmishConfig.map;
+      if (m.mode === 'endless' && m.flightRegion !== undefined) return m.flightRegion;
       if (m.mode === 'timetrial') return m.timeTrialCourse === 'glacier' ? 1 : 0;
     }
     return settingsRef.current.map;
@@ -303,7 +321,7 @@ export const App: React.FC = () => {
         glacier?: boolean;
         levelId?: number;
         skirmish?: SkirmishConfig;
-        timeTrialCourse?: 'caldera' | 'glacier';
+        timeTrialCourse?: TrialCourse;
       }
     ) => {
       if (!rendererRef.current) return;
@@ -329,12 +347,13 @@ export const App: React.FC = () => {
                     ? 0
                     : settingsRef.current.map;
 
-      rendererRef.current.prepare(map);
       resetTerrainDamage();
 
       let position: Vec3;
       if (mode === 'story' && lvl) {
         position = [...lvl.spawnPos] as Vec3;
+      } else if (opts?.timeTrialCourse === 'skyline') {
+        position = [...SKYLINE_START];
       } else if (opts?.caldera || opts?.timeTrialCourse === 'caldera') {
         position = [VOLCANO.x, VOLCANO.tunnelAltitude, VOLCANO.z - 436];
       } else if (opts?.glacier || opts?.timeTrialCourse === 'glacier') {
@@ -342,9 +361,10 @@ export const App: React.FC = () => {
       } else if (mode === 'skirmish') {
         position = map === 0 ? [0, 690, -680] : [-420, 690, -640];
       } else {
-        position = map === 0 ? [0, 260, -680] : [-420, 280, -640];
+        position = map === 0 ? [0, 560, -1040] : [-290, 580, -1050];
       }
 
+      rendererRef.current.prepare(map, position[0], position[2]);
       const ownCrew =
         mode === 'crew' && crewLatestRef.current
           ? crewLatestRef.current.pilots.find((p) => p.id === crewIdRef.current)
@@ -376,6 +396,12 @@ export const App: React.FC = () => {
         timeTrialCourse: opts?.timeTrialCourse,
         map,
       });
+      m.flightRegion = map;
+      m.tunnelStart = opts?.caldera ? 'caldera' : opts?.glacier ? 'glacier' : undefined;
+      if(m.timeTrialCourse) {
+        m.trialBest = pilotLogRef.current.bestTimeTrials[m.timeTrialCourse];
+        m.trialBestSplits = pilotLogRef.current.bestSplits?.[m.timeTrialCourse];
+      }
       if (opts?.caldera) {
         m.message = 'ASHMOUTH CALDERA • Enter at 137 m · B airbrake · Four cardinal exits';
       } else if (opts?.glacier) {
@@ -385,11 +411,15 @@ export const App: React.FC = () => {
       crewSyncedRef.current = null;
       crewPredictionRef.current.reset();
       simTimeRef.current = 0;
+      trialReady.current = mode === 'timetrial' ? 2.4 : 0;
+      setTrialCount(Math.ceil(trialReady.current/.8));
       trailRef.current = [];
       lastTrailRef.current = -1;
       keysRef.current.clear();
       pressedRef.current.clear();
       rollQueuedRef.current = false;
+      pointerRef.current = null;
+      stick.current = [0,0];
       radarRef.current?.reset();
       cameraProgressRef.current = 0;
       setViewIndex(0);
@@ -417,10 +447,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const syncPad = () => {
-      const connected = Boolean(
-        navigator.getGamepads && Array.from(navigator.getGamepads()).some(Boolean)
-      );
-      setHasGamepad(connected);
+      setHasGamepad(Boolean(activeGamepad()));
     };
     window.addEventListener('gamepadconnected', syncPad);
     window.addEventListener('gamepaddisconnected', syncPad);
@@ -485,6 +512,15 @@ export const App: React.FC = () => {
     };
   }, [launchMode, returnToHangar, showToast]);
 
+  useEffect(()=>{
+    if (!modal) return;
+    pointerRef.current=null;
+    keysRef.current.clear();
+    pressedRef.current.clear();
+    rollQueuedRef.current=false;
+    stick.current=[0,0];
+  },[modal]);
+
   // Input listeners (customizable keys + mouse-aim + pointer + failed debrief Space retry)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -514,6 +550,10 @@ export const App: React.FC = () => {
             timeTrialCourse: failedMission.timeTrialCourse,
           });
         }
+        return;
+      }
+      if (modalRef.current === 'photo' && e.key === 'Escape') {
+        if (!e.repeat) setModal('pause');
         return;
       }
       if (modalRef.current || sceneStateRef.current !== 'flight' || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -549,6 +589,8 @@ export const App: React.FC = () => {
     };
     const onKeyUp = (e: KeyboardEvent) => keysRef.current.delete(e.key.toLowerCase());
     const onBlur = () => {
+      if (sceneStateRef.current === 'flight' && !modalRef.current && missionRef.current?.mode !== 'crew') setModal('pause');
+      stick.current = [0,0];
       keysRef.current.clear();
       pressedRef.current.clear();
       pointerRef.current = null;
@@ -556,6 +598,7 @@ export const App: React.FC = () => {
     };
     const onPointerDown = (e: PointerEvent) => {
       if (modalRef.current || sceneStateRef.current !== 'flight' || e.pointerType !== 'mouse') return;
+      if (e.target instanceof Element && e.target.closest('button,#minimap')) return;
       if (e.button === 0) keysRef.current.add('mouse-fire');
       if (e.button === 2) pressedRef.current.add('rocket');
     };
@@ -564,7 +607,7 @@ export const App: React.FC = () => {
     };
     const onPointerMove = (e: PointerEvent) => {
       if (
-        sceneStateRef.current === 'flight' &&
+        sceneStateRef.current === 'flight' && !modalRef.current &&
         (settingsRef.current.pointer || settingsRef.current.mouseAim) &&
         e.pointerType === 'mouse'
       ) {
@@ -603,20 +646,21 @@ export const App: React.FC = () => {
     if (!canvas || !overlay) return;
     const ctx = overlay.getContext('2d')!;
 
-    const preview = { pos: [50, 630, -650] as Vec3, time: 0 };
+    const preview = { angle: 0, time: 0, plane:settingsRef.current.plane, transition:0 };
     try {
       if (!rendererRef.current) {
         const renderer = new Renderer(canvas);
-        renderer.prepare(settingsRef.current.map, preview.pos[0], preview.pos[2] - 60);
         rendererRef.current = renderer;
       }
-    } catch {
+    } catch (error) {
+      console.error(error);
       setLoadStatus('WebGL2 could not start. Enable hardware acceleration in your browser.');
       return;
     }
 
     let rafId = 0;
     let lastTime: number | undefined;
+    const autoResolution = new FlightResolution();
     let accumulator = 0;
     let crewAccumulator = 0;
     let hudTimer = -1;
@@ -624,6 +668,32 @@ export const App: React.FC = () => {
     let logAccumulator = 0;
     let drewFirstFrame = false;
     let overlayVisible = false;
+    // WebGL resources become invalid when a mobile OS reclaims the graphics context.
+    const onContextLost = (event: Event) => {
+      event.preventDefault();
+      rendererRef.current = null;
+      drewFirstFrame = false;
+      savePhoto.current = false;
+      if (sceneStateRef.current === 'flight' && !modalRef.current && missionRef.current?.mode !== 'crew') {
+        setModal('pause');
+      }
+      setLoadStatus('Waiting for graphics to reconnect…');
+      setLoading(true);
+    };
+    const onContextRestored = () => {
+      try {
+        rendererRef.current = new Renderer(canvas);
+        lastTime = undefined;
+        accumulator = 0;
+        crewAccumulator = 0;
+        setLoadStatus('Restoring aircraft and terrain…');
+      } catch (error) {
+        console.error(error);
+        setLoadStatus('Graphics could not reconnect. Reload the page to try again.');
+      }
+    };
+    canvas.addEventListener('webglcontextlost', onContextLost);
+    canvas.addEventListener('webglcontextrestored', onContextRestored);
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const prevPadButtons = { missile: false, rocket: false, flare: false, roll: false, view: false };
 
@@ -642,8 +712,7 @@ export const App: React.FC = () => {
       let roll = rollQueuedRef.current;
 
       // Gamepad API support
-      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-      const pad = pads?.[0];
+      const pad = activeGamepad();
       if (pad) {
         const dz = (v: number) => (Math.abs(v) > 0.14 ? v : 0);
         if (!turn) turn = dz(pad.axes[0] ?? 0);
@@ -679,9 +748,9 @@ export const App: React.FC = () => {
       pressedRef.current.clear();
 
       return {
-        turn: clamp((turn || deadzone(steer[0])) * sens, -1, 1),
+        turn: clamp((turn || stick.current[0] || deadzone(steer[0])) * sens, -1, 1),
         pitch: clamp(
-          (pitch || deadzone(steer[1])) * (settingsRef.current.invert ? -1 : 1) * sens,
+          (pitch || stick.current[1] || deadzone(steer[1])) * (settingsRef.current.invert ? -1 : 1) * sens,
           -1,
           1
         ),
@@ -715,9 +784,11 @@ export const App: React.FC = () => {
 
     const frame = (timestamp: number) => {
       rafId = requestAnimationFrame(frame);
+      const composing = modalRef.current === 'photo';
       const inHangar = sceneStateRef.current === 'hangar';
-      if (inHangar && modalRef.current && lastTime !== undefined && timestamp - lastTime < 32) return;
-      const dt = lastTime === undefined ? 0 : Math.min(0.1, (timestamp - lastTime) / 1000);
+      if (!composing && modalRef.current && lastTime !== undefined && timestamp - lastTime < 48) return;
+      const frameDuration = lastTime === undefined ? 0 : (timestamp - lastTime) / 1000;
+      const dt = Math.min(0.1, frameDuration);
       lastTime = timestamp;
       const time = timestamp / 1000;
       const r = rendererRef.current;
@@ -737,7 +808,12 @@ export const App: React.FC = () => {
         const f = flightRef.current;
         const lockView = { cockpit: viewRef.current === 1, aspect: clamp(innerWidth / innerHeight, 0.4, 3) };
 
-        if (!modalRef.current) {
+        if (!modalRef.current && trialReady.current>0) {
+          const previous = Math.ceil(trialReady.current/.8);
+          trialReady.current = Math.max(0,trialReady.current-dt);
+          const next = Math.ceil(trialReady.current/.8);
+          if (next !== previous) setTrialCount(next);
+        } else if (!modalRef.current) {
           logAccumulator += dt;
           if (logAccumulator >= 5) {
             const addSec = logAccumulator;
@@ -880,7 +956,7 @@ export const App: React.FC = () => {
                 if (ev.phaseChanged && m.signal) aud.feedback('restored', settingsRef.current);
               }
 
-              if (ev.airKillsDelta > 0 || ev.groundKillsDelta > 0) {
+              if (ev.airKillsDelta > 0 || ev.groundKillsDelta > 0 || (m.mode === 'survival' && ev.phaseChanged)) {
                 setPilotLog((prev) => {
                   const next = {
                     ...prev,
@@ -913,15 +989,9 @@ export const App: React.FC = () => {
                     });
                   } else if (m.mode === 'timetrial' && m.timeTrialCourse) {
                     const course = m.timeTrialCourse;
+                    const splits = m.trialSplits ?? [];
                     setPilotLog((prev) => {
-                      const old = prev.bestTimeTrials[course];
-                      const next: PilotLog = {
-                        ...prev,
-                        bestTimeTrials: {
-                          ...prev.bestTimeTrials,
-                          [course]: old ? Math.min(old, m.time) : m.time,
-                        },
-                      };
+                      const next = recordTrial(prev,course,splits);
                       savePilotLog(next);
                       return next;
                     });
@@ -949,8 +1019,8 @@ export const App: React.FC = () => {
           ? crewPredictionRef.current.smooth(interpolateFlight(prevFlightRef.current, f, crewAccumulator / CREW_STEP), dt)
           : interpolateFlight(prevFlightRef.current, f, accumulator / SIM_STEP);
 
-        const front = forward(pose.yaw, pose.pitch);
-        const shakeAmt = m.shake * 2.4;
+
+        const shakeAmt = reducedMotion.matches || modalRef.current ? 0 : m.shake * 2.4;
         const jitter: Vec3 = shakeAmt > 0.05
           ? [(Math.random() - 0.5) * shakeAmt, (Math.random() - 0.5) * shakeAmt, 0]
           : [0, 0, 0];
@@ -961,30 +1031,31 @@ export const App: React.FC = () => {
           ? Number(inCockpit)
           : advanceFlightCamera(previousProgress, inCockpit, modalRef.current ? 0 : dt);
         cameraProgressRef.current = progress;
-        const view = sampleFlightCamera(pose, progress, curMap, innerWidth / innerHeight, jitter);
+        const view = composing
+          ? {...photoCamera(pose,photo.current,curMap,innerWidth/innerHeight), cockpitOpacity:0, exteriorOpacity:1}
+          : sampleFlightCamera(pose, progress, curMap, innerWidth / innerHeight, jitter);
+        if (!composing && !reducedMotion.matches && progress===0 && trialReady.current>0) {
+          const pullback=1+.43*(trialReady.current/2.4)**2;
+          view.eye = view.eye.map((value,i)=>view.target[i]+(value-view.target[i])*pullback) as Vec3;
+        }
         cockpitOpacity = view.cockpitOpacity;
         camera = cameraAt(view.eye, view.target, view.roll, view.fov);
 
         // Collect render objects (player, allies, enemies, ground structures, rings, shots, effects)
         if (pose.death <= 0 && view.exteriorOpacity > 0) {
-          objects.push(view.exteriorOpacity === 1 ? pose : { ...pose, opacity: view.exteriorOpacity });
-          if (pose.boost > 0.16) {
-            const back = scale(front, -10 * (planes[pose.type]?.size ?? 1));
-            objects.push({ ...pose, kind: 'flame', pos: add(pose.pos, back),
-              scale: 1 + pose.boost * 1.4, opacity: view.exteriorOpacity });
-          }
+          objects.push({...pose,opacity:view.exteriorOpacity,livery:settingsRef.current.liveries[pose.type]});
         }
         objects.push(...m.allies, ...m.enemies, ...m.shots, ...m.effects);
 
         // 3D Central Volcano Refuel & Rearm Beacon (all maps & modes)
-        objects.push({
+        if (!composing && m.mode !== 'timetrial') objects.push({
           kind: 'refuel',
           pos: centralRefuelPosition(curMap),
           scale: 1,
           size: 3.8,
         });
         // 3D Escort Extraction Zone beacon (Level 9)
-        if (m.extractionPos) {
+        if (!composing && m.extractionPos) {
           objects.push({
             kind: 'rearm',
             pos: m.extractionPos,
@@ -1001,17 +1072,19 @@ export const App: React.FC = () => {
           });
         }
         // 3D glowing rings
-        for (const ring of m.rings) {
-          if (ring.passed) continue;
+        for (const [index,ring] of m.rings.entries()) {
+          if (composing || ring.passed || (m.phase === 'rings' && index > m.nextRingIndex + 2)) continue;
           const isNext = m.phase !== 'rings' || ring === m.rings[m.nextRingIndex];
           objects.push({
             kind: ring.isRearm ? 'rearm' : 'ring',
             pos: ring.pos,
+            yaw: gateYaw(m.rings,index),
+            tint: !isNext ? [.92,.98,1] : undefined,
             scale: ring.radius / 28,
             size: isNext ? 4.2 : 2.2,
           });
         }
-        for (const ring of m.rearmRings) {
+        for (const ring of composing || m.mode === 'timetrial' ? [] : m.rearmRings) {
           const ready = ring.readyAt <= m.time;
           objects.push({ kind: 'rearm', pos: ring.pos, yaw: ring.yaw,
             scale: ring.radius / 28, size: ready ? 4.3 : 2.4 });
@@ -1061,7 +1134,7 @@ export const App: React.FC = () => {
               : m.mode === 'skirmish'
                 ? `SKIRMISH ${m.skirmishConfig?.preset.toUpperCase()} · HOSTILES ${m.enemies.length}`
                 : m.mode === 'timetrial'
-                  ? `TIME TRIAL · RING ${m.nextRingIndex}/${m.rings.length} · ${m.time.toFixed(1)}S`
+                  ? `TIME TRIAL · RING ${m.nextRingIndex}/${m.rings.length} · ${m.time.toFixed(2)}S`
                   : m.mode === 'survival'
                     ? `SURVIVAL WAVE ${m.wave} · KILLS ${m.kills}`
                     : m.mode === 'crew'
@@ -1124,50 +1197,66 @@ export const App: React.FC = () => {
           });
         }
       } else {
-        // Hangar live autopilot preview
-        const previewStep = reducedMotion.matches ? 0 : dt;
-        preview.time += previewStep;
-        const yaw = 0.12 + Math.sin(preview.time * 0.075) * 0.47;
-        const bank = Math.cos(preview.time * 0.075) * -0.32;
-        const nose = forward(yaw);
-        preview.pos = add(preview.pos, scale(nose, 112 * previewStep));
-        preview.pos[1] = 630 + Math.sin(preview.time * 0.095) * 27;
-        const side: Vec3 = [nose[2], 0, -nose[0]];
         const aspect = innerWidth / innerHeight;
-        const dist = aspect < 0.85 ? 1.45 : 1;
-        const eye = add(
-          preview.pos,
-          scale(add(add(scale(side, 25), scale(nose, -56)), [0, 23, 0]), dist)
-        );
-        const framing = aspect >= 1.15 ? add(scale(side, -19), [0, -4, 0]) : [0, -4, 0] as Vec3;
-        camera = cameraAt(eye, add(preview.pos, framing), bank * 0.16, 0.56);
-        objects = [{ type: settingsRef.current.plane, pos: preview.pos, yaw, roll: bank, pitch: 0 }];
+        const portrait = innerWidth < 720 && innerHeight > innerWidth;
+        preview.time += reducedMotion.matches ? 0 : dt;
+        const id = settingsRef.current.plane;
+        if(preview.plane !== id) {
+          preview.plane = id;
+          preview.transition = reducedMotion.matches ? 0 : 1;
+          preview.angle = orbit.current = 0;
+        }
+        preview.transition *= Math.exp(-8*dt);
+        preview.angle += (orbit.current - preview.angle) * (reducedMotion.matches ? 1 : 1 - Math.exp(-14*dt));
+        const angle = 1.04 + preview.angle + .042*Math.sin(preview.time*.46) - preview.transition*.44;
+        const distance = (id === 0 ? 42 : 46)*planes[id].size*(1+.15*preview.transition);
+        const eye: Vec3 = [-distance*Math.sin(angle), distance*.36, distance*Math.cos(angle)];
+        camera = cameraAt(eye, [0,0,0], 0, Math.max(.30, (portrait ? .36 : .498)/aspect));
+        objects = [{type:id, livery:settingsRef.current.liveries[id], pos:[0,0,0], roll:.12+.042*Math.sin(preview.time*.69)}];
       }
 
       const worldTime = inHangar ? (reducedMotion.matches ? preview.time : time) : simTimeRef.current;
+      const quality = settingsRef.current.quality;
+      if (!inHangar && !modalRef.current && quality === 'auto') {
+        autoResolution.update(frameDuration, innerWidth * devicePixelRatio);
+      }
       r.render(
         camera,
         {
           map: curMap,
           atmosphere: curAtmo,
-          night: curAtmo === 'night' || curAtmo === 'aurora' || settingsRef.current.night,
+          showroom: inHangar,
+          night: !inHangar && (curAtmo === 'night' || curAtmo === 'aurora'),
         },
         worldTime,
         objects,
         allTrails,
-        settingsRef.current.quality
+        composing ? 1920 : quality === 'auto' ? autoResolution.width : quality
       );
+      if (savePhoto.current) {
+        savePhoto.current = false;
+        if (composing) canvas.toBlob(blob=>{
+          if(!blob) { showToast('Photo capture failed.'); return; }
+          const link=document.createElement('a');
+          link.download='Legends-of-Jets-'+Date.now()+'.png';
+          link.href=URL.createObjectURL(blob);
+          link.click();
+          window.setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+        }, 'image/png');
+      }
 
-      if (overlay.width !== canvas.width || overlay.height !== canvas.height) {
-        overlay.width = canvas.width;
-        overlay.height = canvas.height;
+      const overlayScale = Math.min(2,devicePixelRatio);
+      const w = Math.round(innerWidth*overlayScale), h = Math.round(innerHeight*overlayScale);
+      if (overlay.width !== w || overlay.height !== h) {
+        overlay.width = w;
+        overlay.height = h;
       }
       const needsOverlay = Boolean(pose) || curAtmo === 'storm';
       if (needsOverlay || overlayVisible) ctx.clearRect(0, 0, overlay.width, overlay.height);
       overlayVisible = needsOverlay;
 
       // Storm rain/snow streaks overlay
-      if (curAtmo === 'storm') {
+      if (!composing && !inHangar && curAtmo === 'storm') {
         ctx.strokeStyle = curMap === 1 ? 'rgba(220,245,255,0.28)' : 'rgba(180,210,225,0.22)';
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -1180,11 +1269,17 @@ export const App: React.FC = () => {
         ctx.stroke();
       }
 
-      if (pose && missionRef.current) {
+      if (pose && missionRef.current && !composing) {
+        // A fixed virtual HUD keeps the reticle and labels readable at all render scales.
+        const hudScale = clamp(innerHeight / 500, 1, 1.85) * overlayScale;
+        ctx.save();
+        ctx.scale(hudScale,hudScale);
+        drawFlightCues(ctx,overlay.width/hudScale,overlay.height/hudScale,pose,worldTime,
+          !reducedMotion.matches,cockpitOpacity===0);
         drawCockpit(
           ctx,
-          overlay.width,
-          overlay.height,
+          overlay.width / hudScale,
+          overlay.height / hudScale,
           pose,
           missionRef.current,
           cockpitOpacity,
@@ -1192,14 +1287,15 @@ export const App: React.FC = () => {
         );
         drawCombatHud(
           ctx,
-          overlay.width,
-          overlay.height,
+          overlay.width / hudScale,
+          overlay.height / hudScale,
           camera,
           pose,
           missionRef.current,
           curMap,
           settingsRef.current.mouseAim ? pointerRef.current : null
         );
+        ctx.restore();
         if (missionRef.current.flash > 0) {
           ctx.fillStyle = `rgba(251, 146, 77, ${missionRef.current.flash * 0.3})`;
           ctx.fillRect(0, 0, overlay.width, overlay.height);
@@ -1237,33 +1333,57 @@ export const App: React.FC = () => {
     };
 
     rafId = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(rafId);
-  }, [activeAtmosphere, activeMap, cycleView]);
+    return () => {
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
+      cancelAnimationFrame(rafId);
+    };
+  }, [activeAtmosphere, activeMap, cycleView, showToast]);
 
   const currentPlaneSpec = planes[settings.plane] ?? planes[0];
   const currentMapSpec = maps[settings.map] ?? maps[0];
 
   return (
     <div ref={uiRef}>
+      {scene === 'hangar' && <div className="alpine" aria-hidden="true"/>}
       <canvas id="scene" ref={sceneRef} aria-label="Flight world" />
       <canvas id="overlay" ref={overlayRef} aria-hidden="true" />
       <GameLoading ready={!loading} status={loadStatus} />
 
       {scene === 'hangar' && (
         <Hangar
-          aircraft={currentPlaneSpec.name}
-          aircraftRole={currentPlaneSpec.role}
+          aircraft={currentPlaneSpec}
+          livery={settings.liveries[currentPlaneSpec.id]??0}
+          paint={index=>updateSettings({liveries:{...settings.liveries,[currentPlaneSpec.id]:index}})}
+          cycle={dir=>{
+            const available=planes.filter(plane=>isPlaneUnlocked(plane.id,pilotLog));
+            const index=available.findIndex(plane=>plane.id===settings.plane);
+            updateSettings({plane:available[(index+dir+available.length)%available.length].id});
+            orbit.current=0;
+          }}
+          rotate={delta=>{orbit.current+=delta;}}
+          mode={modeIndex} selectMode={setModeIndex}
+          sound={settings.sound || settings.music}
+          notify={showToast}
+          toggleSound={()=>{
+            if(settings.sound || settings.music){
+              lastAudio.current={sound:settings.sound,music:settings.music};
+              updateSettings({sound:false,music:false});
+            } else updateSettings(lastAudio.current);
+          }}
           map={currentMapSpec.name}
           atmosphere={settings.atmosphere}
-          repository={settings.repository}
           inactive={loading || Boolean(modal)}
-          open={setModal}
+          open={panel=>{
+            if (panel === 'skirmish') setSkirmishCfg(prev=>({...prev,map:settings.map,atmosphere:settings.atmosphere}));
+            setModal(panel);
+          }}
           launch={launchMode}
         />
       )}
 
       {scene === 'flight' && (
-        <section id="hud" inert={Boolean(modal)}>
+        <section id="hud" hidden={modal==='photo'} inert={Boolean(modal)}>
           <div className="hud-top">
             <div className="brand">
               LEGENDS <span>OF</span> JETS
@@ -1300,7 +1420,8 @@ export const App: React.FC = () => {
             <div className="radar-label">
               <span>TACTICAL MAP</span>
               <b id="radar-count">
-                {hud.hostilesLeft} HOSTILE{hud.hostilesLeft === 1 ? '' : 'S'}
+                {missionRef.current?.mode === 'timetrial' ? 'CIRCUIT' :
+                  `${hud.hostilesLeft} HOSTILE${hud.hostilesLeft === 1 ? '' : 'S'}`}
               </b>
             </div>
           </div>
@@ -1331,6 +1452,11 @@ export const App: React.FC = () => {
             )}
           </div>
 
+          {trialCount>0 && <div className="ready-lights" role="status">
+            <span>Get ready</span>
+            <b key={trialCount}>{trialCount}</b>
+            <div>{[3,2,1].map(n=><i key={n} className={n>=trialCount?'on':''}/>)}</div>
+          </div>}
           {hud.killFeed.length > 0 && (
             <div id="killfeed">
               {hud.killFeed.map((item) => (
@@ -1389,7 +1515,7 @@ export const App: React.FC = () => {
 
           <div id="flight-stats">
             <span>
-              SPD <b>{hud.speed}</b>
+              <b>{hud.speed}</b> KM/H
             </span>
             <span>
               HULL{' '}
@@ -1410,7 +1536,7 @@ export const App: React.FC = () => {
             </span>
           </div>
 
-          <div id="arsenal" className={hud.overheated || hud.heat >= 0.76 ? 'overheated' : ''}>
+          {missionRef.current?.mode !== 'timetrial' && <div id="arsenal" className={hud.overheated || hud.heat >= 0.76 ? 'overheated' : ''}>
             <div>
               <span>
                 GUN <b>∞</b>
@@ -1433,7 +1559,7 @@ export const App: React.FC = () => {
             <div>
               DOWN <b>{hud.kills}</b>
             </div>
-          </div>
+          </div>}
 
           {hud.missileAlert && (
             <div id="missile-warning" role="alert">
@@ -1463,7 +1589,9 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          <div id="flight-help">{buildFlightHelpText(settings, hasGamepad)}</div>
+          <div id="flight-help">{missionRef.current?.mode === 'timetrial'
+            ? buildFlightHelpText(settings, hasGamepad).split(' · ').slice(0,5).join(' · ')
+            : buildFlightHelpText(settings, hasGamepad)}</div>
 
           {hud.dead && (
             <div id="respawn">
@@ -1473,35 +1601,19 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          <div id="touch">
-            {([
-              ['a', 'LEFT'],
-              ['d', 'RIGHT'],
-              ['w', 'CLIMB'],
-              ['s', 'DIVE'],
-              ['shift', 'BOOST'],
-              ['b', 'BRAKE'],
-              ['g', 'GUN'],
-              ['m', 'MSL'],
-              ['x', 'RKT'],
-              ['f', 'FLARE'],
-            ] as const).map(([k, label]) => (
-              <button
-                key={k}
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  if (k === 'm') pressedRef.current.add('missile');
-                  else if (k === 'x') pressedRef.current.add('rocket');
-                  else if (k === 'f') pressedRef.current.add('flare');
-                  else keysRef.current.add(k);
-                }}
-                onPointerUp={() => keysRef.current.delete(k)}
-                onPointerCancel={() => keysRef.current.delete(k)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <TouchControls
+            race={missionRef.current?.mode === 'timetrial'}
+            steer={(x,y)=>{stick.current=[x,y];}}
+            hold={(action,down)=>{
+              const key=settings.bindings[action];
+              if(down) keysRef.current.add(key);
+              else keysRef.current.delete(key);
+            }}
+            press={action=>{
+              if(action==='roll')rollQueuedRef.current=true;
+              else pressedRef.current.add(action);
+            }}
+          />
         </section>
       )}
 
@@ -1530,7 +1642,7 @@ export const App: React.FC = () => {
             });
             showToast('Pilot log, campaign progress, and unlocks reset.');
           }}
-          onClose={() => setModal(null)}
+          onClose={() => setModal(scene === 'flight' ? 'pause' : null)}
         />
       )}
 
@@ -1552,7 +1664,7 @@ export const App: React.FC = () => {
       {modal === 'maps' && (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-            <button className="close-btn" onClick={() => setModal(null)}>
+            <button className="close-btn" aria-label="Close dialog" onClick={() => setModal(null)}>
               ×
             </button>
             <span className="eyebrow">FLIGHT REGIONS</span>
@@ -1605,7 +1717,7 @@ export const App: React.FC = () => {
       {modal === 'planes' && (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-            <button className="close-btn" onClick={() => setModal(null)}>
+            <button className="close-btn" aria-label="Close dialog" onClick={() => setModal(null)}>
               ×
             </button>
             <span className="eyebrow">HANGAR · 5 AIRFRAMES</span>
@@ -1668,7 +1780,7 @@ export const App: React.FC = () => {
       {modal === 'skirmish' && (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-            <button className="close-btn" onClick={() => setModal(null)}>
+            <button className="close-btn" aria-label="Close dialog" onClick={() => setModal(null)}>
               ×
             </button>
             <span className="eyebrow">OFFLINE DOGFIGHT VS SMART BOTS</span>
@@ -1739,13 +1851,22 @@ export const App: React.FC = () => {
       {modal === 'timetrial' && (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-            <button className="close-btn" onClick={() => setModal(null)}>
+            <button className="close-btn" aria-label="Close dialog" onClick={() => setModal(null)}>
               ×
             </button>
             <span className="eyebrow">PRECISION RING COURSES</span>
             <h2>Time Trials</h2>
-            <div className="cards">
-              <div className="card selected">
+            <div className="cards courses">
+              <div className="card">
+                <div className="map-art sky" />
+                <small>EMBER CANYON · 10 GATES · BEGINNER</small>
+                <h3>Skyline Sprint</h3>
+                <p>Learn to bank and climb above the caldera. Best{' '}
+                  {pilotLog.bestTimeTrials.skyline ? pilotLog.bestTimeTrials.skyline.toFixed(2)+'s' : '—'}
+                </p>
+                <button className="primary" onClick={()=>launchMode('timetrial',{timeTrialCourse:'skyline'})}>Run Skyline Sprint</button>
+              </div>
+              <div className="card">
                 <div className="map-art" />
                 <small>EMBER CANYON · 8 VOLCANIC RINGS</small>
                 <h3>Ashmouth Caldera Circuit</h3>
@@ -1760,7 +1881,7 @@ export const App: React.FC = () => {
                   Run Caldera Circuit
                 </button>
               </div>
-              <div className="card selected">
+              <div className="card">
                 <div className="map-art ice" />
                 <small>FROSTLINE REACH · 8 ARCTIC RINGS</small>
                 <h3>Glacier Vault Circuit</h3>
@@ -1780,10 +1901,14 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {modal === 'photo' && (
+        <PhotoMode pose={photo} save={()=>{savePhoto.current=true;}} close={()=>setModal('pause')}/>
+      )}
+
       {modal === 'pause' && (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-            <button className="close-btn" onClick={() => setModal(null)}>
+            <button className="close-btn" aria-label="Close dialog" onClick={() => setModal(null)}>
               ×
             </button>
             <span className="eyebrow">{missionRef.current?.mode.toUpperCase()}</span>
@@ -1793,6 +1918,19 @@ export const App: React.FC = () => {
               <button className="primary" onClick={() => setModal(null)}>
                 Resume Flight
               </button>
+              {missionRef.current?.mode !== 'crew' && flightRef.current.death <= 0 && (
+                <button className="secondary" onClick={()=>{
+                  photo.current={...DEFAULT_PHOTO};
+                  setModal('photo');
+                }}>Photo mode</button>
+              )}
+              {missionRef.current && missionRef.current.mode !== 'crew' && (
+                <button className="secondary" onClick={()=>{
+                  const m=missionRef.current!;
+                  launchMode(m.mode,{levelId:m.levelId,skirmish:m.skirmishConfig,timeTrialCourse:m.timeTrialCourse,
+                    caldera:m.tunnelStart==='caldera',glacier:m.tunnelStart==='glacier'});
+                }}>Restart flight</button>
+              )}
               <button className="secondary" onClick={() => setModal('settings')}>
                 Settings
               </button>
@@ -1817,7 +1955,7 @@ export const App: React.FC = () => {
                   : 'Objective Complete'
                 : 'Mission Failed'}
             </h2>
-            <p>
+            {!missionRef.current.timeTrialCourse && <p>
               Time: <strong>{missionRef.current.time.toFixed(1)}s</strong> · Air Kills:{' '}
               <strong>{missionRef.current.kills}</strong> · Ground Targets:{' '}
               <strong>{missionRef.current.groundKills}</strong> · Hull Integrity:{' '}
@@ -1827,7 +1965,20 @@ export const App: React.FC = () => {
                 )}
                 %
               </strong>
-            </p>
+            </p>}
+            {missionRef.current.timeTrialCourse && (
+              <div className="trial-report">
+                <strong>{missionRef.current.phase === 'complete'
+                  ? (!missionRef.current.trialBest || missionRef.current.time < missionRef.current.trialBest ? 'Personal best' : 'Finish time')
+                  : 'Gates cleared'} · {missionRef.current.phase === 'complete' ? missionRef.current.time.toFixed(2)+'s'
+                  : missionRef.current.nextRingIndex+'/'+missionRef.current.rings.length}</strong>
+                {missionRef.current.trialSplits?.map((time,i)=>{
+                  const old=missionRef.current?.trialBestSplits?.[i];
+                  return <div key={i}>Gate {i+1} <b>{time.toFixed(2)}s</b>
+                    {old && <span className={time<=old?'faster':'slower'}>{time>old?'+':''}{(time-old).toFixed(2)}s</span>}</div>;
+                })}
+              </div>
+            )}
             {newlyUnlockedPlanes.length > 0 && (
               <div className="unlock-banners" role="status">
                 {newlyUnlockedPlanes.map((id) => {

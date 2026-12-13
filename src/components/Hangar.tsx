@@ -1,71 +1,262 @@
+import { finishCount, finishFor } from '../engine/livery';
+import { useRef } from 'react';
+import type { PlaneSpec } from '../engine/types';
+
+const icons = {
+  fly: 'M12 2 14 9 22 15V17L14 14 13 19 16 21V22L12 21 8 22V21L11 19 10 14 2 17V15L10 9Z',
+  fleet: 'M2 18V8L12 3 22 8V18 M6 18V10H18V18 M6 14H18 M6 18H18',
+  log: 'M5 3H19V21H5Z M9 8H15 M9 12H15 M9 16H12 M3 7H6 M3 12H6 M3 17H6',
+  crew: 'M15 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0 M4 20v-1a7.5 5 0 0 1 15 0v1 M18 5q6 3 0 6 M20 15q3 1 3 5',
+  sound: 'M3 9H7L12 5V19L7 15H3Z M16 8Q20 12 16 16 M19 5Q26 12 19 19',
+  mute: 'M3 9H7L12 5V19L7 15H3Z M16 9L22 15 M16 15L22 9',
+  full: 'M3 9V4H9 M15 4H21V9 M21 15V20H15 M9 20H3V15',
+  settings:
+    'M9 4 10 2H14L15 4 18 5 20 5 22 9 20 11V13L22 15 20 19 18 19 15 20 14 22H10L9 20 6 19 4 19 2 15 4 13V11L2 9 4 5 6 5Z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+  speed: 'M3 18a10 10 0 1 1 18 0 M12 14 18 8 M11 14a1 1 0 1 1 2 0 1 1 0 1 1-2 0',
+  agility: 'M5 18Q6 7 20 7L15 3 M20 7 16 12 M3 12 5 8 M10 19 11 15',
+  hull: 'M12 2 21 6 20 14Q19 18 12 22 5 18 4 14L3 6Z',
+  left: 'M15 5 8 12 15 19',
+  right: 'M9 5 16 12 9 19',
+  pin: 'M19 10Q19 15 12 22 5 15 5 10A7 7 0 1 1 19 10 M14.4 10A2.4 2.4 0 1 1 9.6 10 2.4 2.4 0 1 1 14.4 10',
+  rotate: 'M5 9C-5 15 11 20 20 15 27 10 14 7 9 8 M12 5 8 8 12 11',
+  check: 'M4 12 10 18 20 6',
+  go: 'M4 4 11 12 4 20 M12 4 19 12 12 20',
+};
+function Icon({ name }: { name: keyof typeof icons }) {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={icons[name]} />
+    </svg>
+  );
+}
+export const modeNames = ['Campaign', 'Skirmish', 'Time Trials', 'Survival', 'Free Flight'] as const;
 interface Props {
-  aircraft: string;
-  aircraftRole: string;
+  aircraft: PlaneSpec;
+  livery: number;
+  paint: (index: number) => void;
   map: string;
   atmosphere: string;
-  repository: string;
   inactive: boolean;
-  open: (panel: 'pilotlog' | 'maps' | 'planes' | 'settings' | 'campaign' | 'skirmish' | 'timetrial' | 'crew') => void;
+  open: (
+    panel: 'pilotlog' | 'maps' | 'planes' | 'settings' | 'campaign' | 'skirmish' | 'timetrial' | 'crew'
+  ) => void;
   launch: (mode: 'endless' | 'survival') => void;
+  cycle: (dir: number) => void;
+  rotate: (angle: number) => void;
+  sound: boolean;
+  toggleSound: () => void;
+  mode: number;
+  selectMode: (index: number) => void;
+  notify: (message: string) => void;
 }
 
-export function Hangar({ aircraft, aircraftRole, map, atmosphere, repository, inactive, open, launch }: Props) {
-  const modes = [
-    { name: 'Campaign', detail: '30 story missions', action: () => open('campaign') },
-    { name: 'Skirmish', detail: 'Custom battles vs. AI', action: () => open('skirmish') },
-    { name: 'Time Trials', detail: 'Caldera & Glacier', action: () => open('timetrial') },
-    { name: 'Survival', detail: 'Endless enemy waves', action: () => launch('survival') },
-    { name: 'Crew', detail: 'Online duels & co-op', action: () => open('crew') },
-    { name: 'Endless', detail: 'Free flight', action: () => launch('endless') },
-  ];
-
+export function Hangar({
+  aircraft,
+  livery,
+  paint,
+  map,
+  atmosphere,
+  inactive,
+  open,
+  launch,
+  cycle,
+  rotate,
+  sound,
+  toggleSound,
+  mode,
+  selectMode,
+  notify,
+}: Props) {
+  const [name, model] = aircraft.name.split(' ');
+  const drag = useRef<number | null>(null);
+  const play = (index: number) => {
+    if (index === 0) open('campaign');
+    if (index === 1) open('skirmish');
+    if (index === 2) open('timetrial');
+    if (index === 3) launch('survival');
+    if (index === 4) launch('endless');
+  };
+  async function fullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      notify('Full screen is unavailable in this window.');
+    }
+  }
+  const stats = [
+    ['speed', 'Speed', aircraft.speed, 128],
+    ['agility', 'Agility', aircraft.turn, 1.32],
+    ['hull', 'Hull', aircraft.hull, 135],
+  ] as const;
   return (
     <main id="hangar" inert={inactive} aria-label="Flight deck">
       <header className="deck-header" data-hangar-intro>
-        <div className="brand deck-brand">
-          <i className="deck-mark" aria-hidden="true" />
-          <span className="deck-wordmark">LEGENDS <em>OF</em> JETS</span>
+        <div className="wordmark">
+          <svg width="57" height="36" viewBox="0 0 64 40" fill="currentColor" aria-hidden="true">
+            <path d="M0 5h24l3 6H6zm8 9h17l2 5H13zm8 8h10l2 5h-7zM64 5H40l-3 6h21zm-8 9H39l-2 5h14zm-8 8H38l-2 5h7zM32 1l6 20-6 17-6-17z" />
+          </svg>
+          <strong>
+            Legends <em>of</em> Jets
+          </strong>
         </div>
-        <nav aria-label="Flight deck">
-          <button onClick={() => open('pilotlog')}>Pilot Log</button>
-          <button onClick={() => open('maps')}>Maps</button>
-          <button onClick={() => open('planes')}>Planes</button>
-          <button onClick={() => open('settings')}>Settings</button>
-          <span className="divider" aria-hidden="true">|</span>
-          <a href={repository} target="_blank" rel="noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+        <nav aria-label="Main">
+          <span aria-current="page">
+            <Icon name="fly" />
+            Fly
+          </span>
+          <button onClick={() => open('planes')}>
+            <Icon name="fleet" />
+            Aircraft
+          </button>
+          <button onClick={() => open('pilotlog')}>
+            <Icon name="log" />
+            Pilot Log
+          </button>
+          <button onClick={() => open('crew')}>
+            <Icon name="crew" />
+            Crew
+          </button>
         </nav>
+        <div className="tools">
+          <button
+            aria-label={sound ? 'Mute audio' : 'Enable audio'}
+            title={sound ? 'Mute audio' : 'Enable audio'}
+            onClick={toggleSound}
+          >
+            <Icon name={sound ? 'sound' : 'mute'} />
+          </button>
+          {document.fullscreenEnabled && (
+            <button aria-label="Toggle fullscreen" title="Fullscreen" onClick={fullscreen}>
+              <Icon name="full" />
+            </button>
+          )}
+          <button aria-label="Settings" title="Settings" onClick={() => open('settings')}>
+            <Icon name="settings" />
+          </button>
+        </div>
       </header>
-
       <div className="deck-main">
-        <section className="hangar-caption" data-hangar-intro>
-          <h1>Choose your <br /><span>flight.</span></h1>
-        </section>
-
-        <section className="aircraft-caption" data-hangar-intro aria-label="Selected aircraft">
-          <div className="aircraft-selection" data-aircraft>
-            <span className="eyebrow">{aircraftRole}</span>
-            <h2>{aircraft}</h2>
+        <section className="spec" data-hangar-intro>
+          <div data-aircraft>
+            <div className="kicker">
+              <i />
+              {aircraft.role}
+            </div>
+            <h1 className={name.length >= 7 ? 'long' : ''}>
+              {name} <span>{model}</span>
+            </h1>
+            <div className="ratings">
+              {stats.map(([icon, label, value, max]) => (
+                <div key={icon}>
+                  <Icon name={icon} />
+                  <span>{label}</span>
+                  <div className="gauge">
+                    <div style={{ width: Math.round((value / max) * 100) + '%' }} />
+                  </div>
+                  <b>{value}</b>
+                </div>
+              ))}
+            </div>
           </div>
-          <button onClick={() => open('planes')}>Change aircraft <span aria-hidden="true">↗</span></button>
+          <div className="chooser">
+            <button onClick={() => cycle(-1)} aria-label="Previous aircraft">
+              <Icon name="left" />
+            </button>
+            <button onClick={() => open('planes')}>Change aircraft</button>
+            <button onClick={() => cycle(1)} aria-label="Next aircraft">
+              <Icon name="right" />
+            </button>
+          </div>
+          <div className="paints" role="group" aria-label="Aircraft livery">
+            <span>Livery</span>
+            {Array.from({ length: finishCount }, (_, i) => {
+              const { name, color, accent } = finishFor(aircraft, i);
+              const css = (rgb: number[]) =>
+                'rgb(' + rgb.map((value) => Math.round(value * 255)).join(',') + ')';
+              return (
+                <button
+                  key={name}
+                  onClick={() => paint(i)}
+                  title={name}
+                  aria-label={name + ' livery'}
+                  aria-pressed={i === livery}
+                >
+                  <i
+                    style={{
+                      background: 'linear-gradient(117deg,' + css(color) + ' 60%,' + css(accent) + ' 60%)',
+                    }}
+                  />
+                </button>
+              );
+            })}
+          </div>
         </section>
+        <div
+          className="orbit"
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            drag.current = e.clientX;
+          }}
+          onPointerMove={(e) => {
+            if (drag.current === null) return;
+            rotate(((e.clientX - drag.current) * 6) / innerWidth);
+            drag.current = e.clientX;
+          }}
+          onLostPointerCapture={() => {
+            drag.current = null;
+          }}
+        >
+          <span>
+            <Icon name="rotate" />
+            Drag to rotate
+          </span>
+        </div>
       </div>
-
-      <div className="deck-bottom">
-        <section className="mode-dock" aria-label="Flight modes">
-          {modes.map(({ name, detail, action }) => (
-            <button key={name} className={name === 'Endless' ? 'mode endless' : 'mode'} onClick={action}>
-              <strong>{name}</strong>
-              <small>{detail}</small>
-              <span className="mode-arrow" aria-hidden="true">↗</span>
+      <section aria-label="Flight modes" className="deck-bottom">
+        <div className="mode-heading" data-hangar-intro>
+          <strong>Select mode</strong>
+          <i />
+          <button onClick={() => open('maps')} title="Free flight and survival map">
+            <Icon name="pin" />
+            {map}
+            <span>/</span>
+            {atmosphere}
+            <Icon name="right" />
+          </button>
+        </div>
+        <div className="mode-dock">
+          {modeNames.map((label, i) => (
+            <button
+              key={label}
+              className={'mode art-' + i}
+              aria-pressed={i === mode}
+              onClick={() => (i === mode ? play(i) : selectMode(i))}
+            >
+              {i === mode && (
+                <i>
+                  <Icon name="check" />
+                </i>
+              )}
+              <strong>{label}</strong>
             </button>
           ))}
-        </section>
-
-        <footer className="deck-footer" data-hangar-intro>
-          <button onClick={() => open('maps')}>{map} <span> / {atmosphere}</span></button>
-          <span className="preview-status"><i aria-hidden="true" /> Flight preview</span>
-        </footer>
-      </div>
+          <button className="launch" onClick={() => play(mode)} aria-label={'Play ' + modeNames[mode]}>
+            <strong>Play</strong>
+            <Icon name="go" />
+          </button>
+        </div>
+      </section>
     </main>
   );
 }

@@ -5,6 +5,7 @@ export type Vec3 = [number, number, number];
 export type AtmospherePreset = 'day' | 'golden' | 'night' | 'storm' | 'aurora';
 export type FlightModelMode = 'arcade' | 'sim-lite';
 export type BotDifficulty = 'standard' | 'veteran' | 'ace';
+export type TrialCourse = 'caldera' | 'glacier' | 'skyline';
 export type GameMode = 'endless' | 'story' | 'skirmish' | 'timetrial' | 'survival' | 'crew';
 export type MedalRank = 'S' | 'A' | 'B' | 'C';
 
@@ -234,7 +235,12 @@ export interface MissionState {
   levelId?: number;
   level?: CampaignLevel;
   skirmishConfig?: SkirmishConfig;
-  timeTrialCourse?: 'caldera' | 'glacier';
+  timeTrialCourse?: TrialCourse;
+  trialSplits?: number[];
+  trialBest?: number;
+  trialBestSplits?: number[];
+  flightRegion?: number;
+  tunnelStart?: 'glacier' | 'caldera';
   phase:
     | 'ambush'
     | 'combat'
@@ -310,11 +316,12 @@ export interface KeyBindings {
 }
 
 export interface GameSettings {
+  liveries: Record<number, number>;
   map: number;
   atmosphere: AtmospherePreset;
   night: boolean;
   plane: number;
-  quality: 480 | 640 | 800;
+  quality: 'auto' | 480 | 640 | 800 | 1280 | 1920;
   sound: boolean;
   music: boolean;
   volume: number;
@@ -340,7 +347,9 @@ export interface PilotLog {
   totalGroundKills: number;
   totalSorties: number;
   campaignProgress: Record<number, LevelRecord>;
+  bestSplits?: Partial<Record<TrialCourse, number[]>>;
   bestTimeTrials: {
+    skyline?: number;
     caldera?: number;
     glacier?: number;
   };
