@@ -41,3 +41,31 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
+      - name: Run device tests on Android 14
+        working-directory: android
+        timeout-minutes: 10
+        run: |
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-34;google_apis;x86_64"
+          "$tools/sdkmanager" emulator "$image"
+          echo no | "$tools/avdmanager" create avd -n flight -k "$image" -d "Nexus 4"
+          # Give only the emulator process access to the hosted runner's KVM group.
+          launch=()
+          if [[ ! -w /dev/kvm ]]; then
+            launch=(sudo -n -E -u "$(id -un)" -g kvm --)
+          fi
+          adb start-server
+          "${launch[@]}" "$ANDROID_HOME/emulator/emulator" -avd flight -no-window \
+            -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 2 &
+          trap 'adb emu kill || true' EXIT
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 2; done'
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          sh gradlew --no-daemon :app:connectedDebugAndroidTest
+      - name: Save device test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-test-reports
+          path: android/app/build/reports/
+          retention-days: 7
