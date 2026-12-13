@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Legends of Jets</string>
+    <style name="GameTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#071420</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:colorAccent">#FFBA45</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+</resources>

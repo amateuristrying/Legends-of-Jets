@@ -1,0 +1,382 @@
+[
+  {
+    "name": "Needle F-5",
+    "role": "LIGHT INTERCEPTOR",
+    "speed": 102,
+    "turn": 1.28,
+    "size": 0.85,
+    "fuel": 240,
+    "span": 8.6,
+    "finishes": [
+      {
+        "name": "Factory",
+        "color": [
+          0.65,
+          0.72,
+          0.75
+        ],
+        "accent": [
+          1,
+          0.32,
+          0.12
+        ]
+      },
+      {
+        "name": "Polar",
+        "color": [
+          0.82,
+          0.87,
+          0.92
+        ],
+        "accent": [
+          0.16,
+          0.54,
+          1
+        ]
+      },
+      {
+        "name": "Carbon",
+        "color": [
+          0.19,
+          0.235,
+          0.32
+        ],
+        "accent": [
+          1,
+          0.72,
+          0.16
+        ]
+      },
+      {
+        "name": "Crimson",
+        "color": [
+          0.66,
+          0.075,
+          0.08
+        ],
+        "accent": [
+          0.98,
+          0.92,
+          0.84
+        ]
+      },
+      {
+        "name": "Lagoon",
+        "color": [
+          0.085,
+          0.34,
+          0.43
+        ],
+        "accent": [
+          0.24,
+          0.98,
+          0.81
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Mirage M-III",
+    "role": "HEAVY DELTA STRIKER",
+    "speed": 90,
+    "turn": 0.9,
+    "size": 1.12,
+    "fuel": 300,
+    "span": 11,
+    "finishes": [
+      {
+        "name": "Factory",
+        "color": [
+          0.71,
+          0.64,
+          0.48
+        ],
+        "accent": [
+          1,
+          0.65,
+          0.16
+        ]
+      },
+      {
+        "name": "Polar",
+        "color": [
+          0.82,
+          0.87,
+          0.92
+        ],
+        "accent": [
+          0.16,
+          0.54,
+          1
+        ]
+      },
+      {
+        "name": "Carbon",
+        "color": [
+          0.19,
+          0.235,
+          0.32
+        ],
+        "accent": [
+          1,
+          0.72,
+          0.16
+        ]
+      },
+      {
+        "name": "Crimson",
+        "color": [
+          0.66,
+          0.075,
+          0.08
+        ],
+        "accent": [
+          0.98,
+          0.92,
+          0.84
+        ]
+      },
+      {
+        "name": "Lagoon",
+        "color": [
+          0.085,
+          0.34,
+          0.43
+        ],
+        "accent": [
+          0.24,
+          0.98,
+          0.81
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Spectre SU-27",
+    "role": "AIR SUPERIORITY",
+    "speed": 118,
+    "turn": 1.08,
+    "size": 1.16,
+    "fuel": 340,
+    "span": 13,
+    "finishes": [
+      {
+        "name": "Factory",
+        "color": [
+          0.4,
+          0.57,
+          0.65
+        ],
+        "accent": [
+          0.28,
+          0.85,
+          0.88
+        ]
+      },
+      {
+        "name": "Polar",
+        "color": [
+          0.82,
+          0.87,
+          0.92
+        ],
+        "accent": [
+          0.16,
+          0.54,
+          1
+        ]
+      },
+      {
+        "name": "Carbon",
+        "color": [
+          0.19,
+          0.235,
+          0.32
+        ],
+        "accent": [
+          1,
+          0.72,
+          0.16
+        ]
+      },
+      {
+        "name": "Crimson",
+        "color": [
+          0.66,
+          0.075,
+          0.08
+        ],
+        "accent": [
+          0.98,
+          0.92,
+          0.84
+        ]
+      },
+      {
+        "name": "Lagoon",
+        "color": [
+          0.085,
+          0.34,
+          0.43
+        ],
+        "accent": [
+          0.24,
+          0.98,
+          0.81
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Wraith YF-23",
+    "role": "STEALTH INTERCEPTOR",
+    "speed": 124,
+    "turn": 1.16,
+    "size": 1.06,
+    "fuel": 280,
+    "span": 12.2,
+    "finishes": [
+      {
+        "name": "Factory",
+        "color": [
+          0.26,
+          0.3,
+          0.36
+        ],
+        "accent": [
+          0.55,
+          0.92,
+          1
+        ]
+      },
+      {
+        "name": "Polar",
+        "color": [
+          0.82,
+          0.87,
+          0.92
+        ],
+        "accent": [
+          0.16,
+          0.54,
+          1
+        ]
+      },
+      {
+        "name": "Carbon",
+        "color": [
+          0.19,
+          0.235,
+          0.32
+        ],
+        "accent": [
+          1,
+          0.72,
+          0.16
+        ]
+      },
+      {
+        "name": "Crimson",
+        "color": [
+          0.66,
+          0.075,
+          0.08
+        ],
+        "accent": [
+          0.98,
+          0.92,
+          0.84
+        ]
+      },
+      {
+        "name": "Lagoon",
+        "color": [
+          0.085,
+          0.34,
+          0.43
+        ],
+        "accent": [
+          0.24,
+          0.98,
+          0.81
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Valkyrie XV-9",
+    "role": "ACE EXPERIMENTAL",
+    "speed": 128,
+    "turn": 1.32,
+    "size": 1.14,
+    "fuel": 320,
+    "span": 12.6,
+    "finishes": [
+      {
+        "name": "Factory",
+        "color": [
+          0.85,
+          0.84,
+          0.8
+        ],
+        "accent": [
+          1,
+          0.24,
+          0.36
+        ]
+      },
+      {
+        "name": "Polar",
+        "color": [
+          0.82,
+          0.87,
+          0.92
+        ],
+        "accent": [
+          0.16,
+          0.54,
+          1
+        ]
+      },
+      {
+        "name": "Carbon",
+        "color": [
+          0.19,
+          0.235,
+          0.32
+        ],
+        "accent": [
+          1,
+          0.72,
+          0.16
+        ]
+      },
+      {
+        "name": "Crimson",
+        "color": [
+          0.66,
+          0.075,
+          0.08
+        ],
+        "accent": [
+          0.98,
+          0.92,
+          0.84
+        ]
+      },
+      {
+        "name": "Lagoon",
+        "color": [
+          0.085,
+          0.34,
+          0.43
+        ],
+        "accent": [
+          0.24,
+          0.98,
+          0.81
+        ]
+      }
+    ]
+  }
+]
