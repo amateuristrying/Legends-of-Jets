@@ -62,16 +62,24 @@ jobs:
           image="system-images;android-34;google_apis;x86_64"
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           "$tools/sdkmanager" platform-tools emulator "$image" "platforms;android-36" "build-tools;36.0.0" "build-tools;37.0.0"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$tools/avdmanager" create avd -n flight -k "$image" -d "Nexus 4"
+          if [[ ! -f "$ANDROID_AVD_HOME/flight.ini" ]]; then
+            ini=$(find "$HOME" "$RUNNER_TEMP" -name flight.ini -print -quit)
+            test -n "$ini"
+            ANDROID_AVD_HOME=$(dirname "$ini")
+          fi
+          emulator -list-avds | grep -Fx flight
           # Give only the emulator process access to the hosted runner's KVM group.
           launch=()
           if [[ ! -w /dev/kvm ]]; then
-            launch=(sudo -n runuser -u "$(id -un)" -g kvm -- env ANDROID_HOME="$ANDROID_HOME" HOME="$HOME")
+            launch=(sudo -n runuser -u "$(id -un)" -g kvm -- env ANDROID_HOME="$ANDROID_HOME" ANDROID_AVD_HOME="$ANDROID_AVD_HOME" HOME="$HOME")
           fi
           ls -l /dev/kvm
           adb start-server
           "${launch[@]}" "$ANDROID_HOME/emulator/emulator" -avd flight -no-window \
-            -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 2 &
+            -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -cores 2 &
           emulator_pid=$!
           trap 'adb emu kill || true' EXIT
           for attempt in {1..120}; do
