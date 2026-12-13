@@ -88,12 +88,21 @@ jobs:
             sleep 2
           done
           adb shell getprop sys.boot_completed | grep -q 1
+          # Keep the fresh virtual phone awake during Kotlin compilation.
+          adb shell svc power stayon true
+          adb shell settings put system screen_off_timeout 1800000
+          adb shell settings put secure immersive_mode_confirmations confirmed
+          sh gradlew :app:assembleDebug :app:assembleDebugAndroidTest
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-          sh gradlew --no-daemon :app:connectedDebugAndroidTest
+          if ! sh gradlew :app:connectedDebugAndroidTest; then
+            adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+            find app/build/outputs/androidTest-results -name '*.xml' -exec grep -m1 '<failure' {} + || true
+            exit 1
+          fi
       - name: Save device test diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
