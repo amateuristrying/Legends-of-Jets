@@ -41,6 +41,19 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
+
+  device:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
       - name: Run device tests on Android 14
         working-directory: android
         timeout-minutes: 10
@@ -48,13 +61,14 @@ jobs:
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           image="system-images;android-34;google_apis;x86_64"
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-          "$tools/sdkmanager" platform-tools emulator "$image"
+          "$tools/sdkmanager" platform-tools emulator "$image" "platforms;android-36" "build-tools;36.0.0" "build-tools;37.0.0"
           echo no | "$tools/avdmanager" create avd -n flight -k "$image" -d "Nexus 4"
           # Give only the emulator process access to the hosted runner's KVM group.
           launch=()
           if [[ ! -w /dev/kvm ]]; then
-            launch=(sudo -n -E -u "$(id -un)" -g kvm --)
+            launch=(sudo -n runuser -u "$(id -un)" -g kvm -- env ANDROID_HOME="$ANDROID_HOME" HOME="$HOME")
           fi
+          ls -l /dev/kvm
           adb start-server
           "${launch[@]}" "$ANDROID_HOME/emulator/emulator" -avd flight -no-window \
             -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 2 &
@@ -68,6 +82,9 @@ jobs:
           adb shell getprop sys.boot_completed | grep -q 1
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
           sh gradlew --no-daemon :app:connectedDebugAndroidTest
       - name: Save device test diagnostics
         if: failure()
