@@ -16,12 +16,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -31,37 +33,46 @@ jobs:
           node android/tools/export.mjs --check
       - name: Install Android SDK packages
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "build-tools;37.0.0"'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/android' }}
       - name: Verify and package
         working-directory: android
-        run: sh gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
-      - uses: actions/upload-artifact@v4
+        run: sh gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v6
         with:
           name: Legends-of-Jets-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Legends-of-Jets-instrumentation
+          path: android/app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
 
   device:
+    needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v7
         with:
-          persist-credentials: false
-      - uses: actions/setup-java@v4
+          pattern: Legends-of-Jets-*
+          merge-multiple: true
+          path: apk
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
       - name: Run device tests on Android 14
-        working-directory: android
         timeout-minutes: 10
         run: |
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           image="system-images;android-34;google_apis;x86_64"
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-          "$tools/sdkmanager" platform-tools emulator "$image" "platforms;android-36" "build-tools;36.0.0" "build-tools;37.0.0"
+          "$tools/sdkmanager" platform-tools emulator "$image"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$tools/avdmanager" create avd -n flight -k "$image" -d "Nexus 4"
@@ -88,25 +99,36 @@ jobs:
             sleep 2
           done
           adb shell getprop sys.boot_completed | grep -q 1
-          # Keep the fresh virtual phone awake during Kotlin compilation.
           adb shell svc power stayon true
           adb shell settings put system screen_off_timeout 1800000
           adb shell settings put secure immersive_mode_confirmations confirmed
-          sh gradlew :app:assembleDebug :app:assembleDebugAndroidTest
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-          if ! sh gradlew :app:connectedDebugAndroidTest; then
+          adb install -t apk/app-debug.apk
+          adb install -t apk/*-androidTest.apk
+          mkdir -p reports
+          adb shell am instrument -w com.amateuristrying.legends.test/androidx.test.runner.AndroidJUnitRunner | tee reports/tests.txt
+          if ! grep -q '^OK ([1-9]' reports/tests.txt; then
             adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
-            find app/build/outputs/androidTest-results -name '*.xml' -exec grep -m1 '<failure' {} + || true
+            adb exec-out screencap -p > reports/failure.png
             exit 1
           fi
-      - name: Save device test diagnostics
-        if: failure()
-        uses: actions/upload-artifact@v4
+
+          # Capture a first flight on the test AVD in its 1280 x 768 landscape layout.
+          adb shell pm clear com.amateuristrying.legends
+          adb shell am start -W -n com.amateuristrying.legends/.MainActivity
+          sleep 4
+          adb exec-out screencap -p > reports/hangar.png
+          adb shell input tap 1106 689
+          sleep 2
+          adb exec-out screencap -p > reports/sprint.png
+      - name: Save device test results and screenshots
+        if: always()
+        uses: actions/upload-artifact@v6
         with:
           name: Android-test-reports
-          path: android/app/build/reports/
+          path: reports/
           retention-days: 7
