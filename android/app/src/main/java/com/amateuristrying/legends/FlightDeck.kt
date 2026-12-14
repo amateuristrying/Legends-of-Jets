@@ -2,6 +2,8 @@ package com.amateuristrying.legends
 
 import android.content.Context
 import android.graphics.*
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.opengl.GLSurfaceView
 import android.os.Build
 import android.util.TypedValue
@@ -196,29 +198,19 @@ class FlightDeck(context: Context) : FrameLayout(context), Choreographer.FrameCa
                        size: Float = 13f, selected: Boolean = false, primary: Boolean = false,
                        desc: String = label, held: ((Boolean)->Unit)? = null,
                        action: ()->Unit = {}) {
+        // Let View position its background independently of the text scroll offset.
+        fun surface(pressed: Boolean) = GradientDrawable().apply {
+            cornerRadius = 7f * unit
+            setColor(when {
+                pressed -> 0xffffda82.toInt()
+                primary -> GOLD
+                selected -> 0xef243040.toInt()
+                else -> 0xca0a1929.toInt()
+            })
+            val stroke = if (selected) 2f * unit else unit
+            setStroke(stroke.roundToInt().coerceAtLeast(1), if (selected) GOLD else 0x4cf0faff)
+        }
         val b = object : Button(context) {
-            val brush = Paint(Paint.ANTI_ALIAS_FLAG)
-            val box = RectF()
-            override fun onDraw(canvas: Canvas) {
-                val dx = this.width.toFloat()
-                val dy = this.height.toFloat()
-                box.set(unit,unit,dx-unit,dy-unit)
-                val r = 7f*unit
-                brush.style = Paint.Style.FILL
-                brush.color = when {
-                    isPressed -> 0xffffda82.toInt()
-                    primary -> GOLD
-                    selected -> 0xef243040.toInt()
-                    else -> 0xca0a1929.toInt()
-                }
-                canvas.drawRoundRect(box,r,r,brush)
-                brush.style = Paint.Style.STROKE
-                brush.strokeWidth = if (selected) 2f*unit else unit
-                brush.color = if (selected) GOLD else 0x4cf0faff
-                canvas.drawRoundRect(box,r,r,brush)
-                super.onDraw(canvas)
-            }
-
             override fun setPressed(pressed: Boolean) {
                 val changed = isPressed != pressed
                 super.setPressed(pressed)
@@ -235,9 +227,15 @@ class FlightDeck(context: Context) : FrameLayout(context), Choreographer.FrameCa
             minimumHeight = 0
             minimumWidth = 0
             stateListAnimator = null
-            background = null
+            backgroundTintList = null
+            background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_pressed), surface(true))
+                addState(intArrayOf(), surface(false))
+            }
+            isSelected = selected
             setPadding(0,0,0,0)
-            setSingleLine(true)
+            maxLines = 1
+            setHorizontallyScrolling(false)
             setTextSize(TypedValue.COMPLEX_UNIT_PX,size*unit)
             setTextColor(android.content.res.ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_pressed),intArrayOf()),

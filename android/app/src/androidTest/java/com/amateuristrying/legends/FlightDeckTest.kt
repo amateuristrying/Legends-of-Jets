@@ -1,6 +1,8 @@
 package com.amateuristrying.legends
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.opengl.GLSurfaceView
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +12,7 @@ import android.view.ViewGroup
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.Espresso.pressBack
+import androidx.test.espresso.ViewAssertion
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
@@ -25,7 +28,18 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class FlightDeckTest {
     private fun control(label: String) = onView(withContentDescription(label))
-    private fun fly() = onView(withContentDescription(startsWith("FLY "))).perform(click())
+    private fun fly() = onView(withContentDescription(startsWith("FLY ")))
+        .check(primaryFill).perform(click())
+
+    // A dark text label without its light background can still pass isDisplayed().
+    private val primaryFill = ViewAssertion { view, missing ->
+        if (missing != null) throw missing
+        val control = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(control))
+        val pixel = control.getPixel(view.width / 2, view.height / 6)
+        assertTrue("Primary control lost its background", Color.alpha(pixel) > 240 &&
+            Color.red(pixel) > 200 && Color.green(pixel) > 140)
+    }
 
     @Test fun hangarToFlightAndBack() {
         ActivityScenario.launch(MainActivity::class.java).use { activity ->
@@ -34,7 +48,7 @@ class FlightDeckTest {
             control("Skyline Sprint").perform(click())
             assertRendered(activity)
             fly()
-            control("BOOST").check(matches(isDisplayed()))
+            control("BOOST").check(matches(isDisplayed())).check(primaryFill)
             control("BRAKE").check(matches(isDisplayed()))
             assertRendered(activity)
             control("Pause").perform(click())
