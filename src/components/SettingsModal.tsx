@@ -147,7 +147,7 @@ export const SettingsModal: React.FC<Props> = ({
         </div>
 
         <div className="row">
-          <label>Dynamic Synth Soundtrack</label>
+          <label>Background music</label>
           <div className="segmented">
             <button
               className={!settings.music ? 'active' : ''}
@@ -162,6 +162,19 @@ export const SettingsModal: React.FC<Props> = ({
               On
             </button>
           </div>
+        </div>
+
+        <div className="row">
+          <label htmlFor="music-volume">Music volume ({Math.round(settings.musicVolume * 100)}%)</label>
+          <input
+            id="music-volume"
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={settings.musicVolume}
+            onChange={(e) => onUpdate({ musicVolume: e.target.valueAsNumber })}
+          />
         </div>
 
         <div className="row">

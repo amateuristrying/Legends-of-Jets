@@ -44,6 +44,7 @@ import { BOSS_PROFILE_LABELS, missileWarning } from './engine/combat';
 import { CAMPAIGN_LEVELS, getCampaignLevel, RELAYS, relayPosition } from './engine/campaign';
 import { createMission, selectRelay, stepMission, gateYaw, SKYLINE_START } from './engine/modes';
 import { TacticalAudio } from './engine/audio';
+import { Soundtrack } from './engine/soundtrack';
 import {
   findNewlyUnlockedPlanes,
   isPlaneUnlocked,
@@ -212,6 +213,7 @@ export const App: React.FC = () => {
   const photo = useRef({...DEFAULT_PHOTO});
   const savePhoto = useRef(false);
   const stick = useRef<[number,number]>([0,0]);
+  const [needsMusicTap, setNeedsMusicTap] = useState(false);
   const lastAudio = useRef({sound:true,music:true});
   const [modal, setModal] = useState<ModalId>(null);
   const [loading, setLoading] = useState(true);
@@ -251,6 +253,7 @@ export const App: React.FC = () => {
   const rendererRef = useRef<Renderer | null>(null);
   const radarRef = useRef<Radar | null>(null);
   const audioRef = useRef<TacticalAudio | null>(null);
+  const musicRef = useRef<Soundtrack | null>(null);
   const crewRef = useRef<CrewClient | null>(null);
   if (!crewRef.current) crewRef.current = new CrewClient();
 
@@ -292,16 +295,49 @@ export const App: React.FC = () => {
   }, []);
 
   const activateAudio = useCallback(() => {
-    if (!settingsRef.current.sound && !settingsRef.current.music) return;
+    if (blockedRef.current || document.hidden) return;
+    const music = musicRef.current;
+    music?.sync();
+    if (!settingsRef.current.sound && !music?.needsGain && !audioRef.current) return;
     try {
-      if (!audioRef.current) audioRef.current = new TacticalAudio();
-      if (audioRef.current.context.state === 'suspended') {
-        audioRef.current.context.resume().catch(() => {});
-      }
+      const audio = (audioRef.current ??= new TacticalAudio());
+      if (audio.context.state !== 'running') void audio.context.resume().catch(() => {});
+      music?.connectVolume(audio.context);
     } catch {
       /* audio optional */
     }
   }, []);
+
+  // Start before the first terrain frame. Rotation and visibility changes don't
+  // always count as interaction, so also retry on the first real tap or key.
+  React.useLayoutEffect(() => {
+    const element = document.querySelector<HTMLAudioElement>('#soundtrack');
+    if (!element) return;
+    const music = (musicRef.current ??= new Soundtrack(element, setNeedsMusicTap));
+    const onGesture = (event: Event) => {
+      // Let the speaker's click handler unlock OR mute, never both in one tap.
+      if (event.target instanceof Element && event.target.closest('[data-audio-toggle]')) return;
+      activateAudio();
+    };
+    document.addEventListener('visibilitychange', music.sync);
+    window.addEventListener('pagehide', music.pause);
+    window.addEventListener('pageshow', music.sync);
+    const gestures = ['pointerdown', 'pointerup', 'touchend', 'keydown'];
+    for (const event of gestures) window.addEventListener(event, onGesture, { capture: true, passive: true });
+    return () => {
+      for (const event of gestures) window.removeEventListener(event, onGesture, true);
+      document.removeEventListener('visibilitychange', music.sync);
+      window.removeEventListener('pagehide', music.pause);
+      window.removeEventListener('pageshow', music.sync);
+      music.pause();
+      audioRef.current?.dispose();
+      audioRef.current = null;
+    };
+  }, [activateAudio]);
+
+  React.useLayoutEffect(() => {
+    musicRef.current?.update(settingsRef.current, scene === 'flight', blocked);
+  }, [blocked, scene, settings.music, settings.musicVolume]);
 
   const activeMap = useCallback((): number => {
     const m = missionRef.current;
@@ -812,7 +848,7 @@ export const App: React.FC = () => {
       rafId = requestAnimationFrame(frame);
       if (blockedRef.current) {
         lastTime = undefined;
-        audioRef.current?.update(null, false, settingsRef.current, {hasLock:false, inCombat:false, jammed:false, agl:100});
+        audioRef.current?.update(null, false, settingsRef.current, {hasLock:false, agl:100});
         return;
       }
       const composing = modalRef.current === 'photo';
@@ -1415,8 +1451,6 @@ export const App: React.FC = () => {
         settingsRef.current,
         {
           hasLock: Boolean(missionRef.current?.target),
-          inCombat: Boolean(missionRef.current && missionRef.current.enemies.length > 0),
-          jammed: missionRef.current?.phase === 'jammed',
           agl: aglClearance,
         }
       );
@@ -1435,13 +1469,14 @@ export const App: React.FC = () => {
     };
   }, [activeAtmosphere, activeMap, cycleView, showToast]);
 
+  const unlockMusic = needsMusicTap && settings.music && settings.musicVolume > 0;
   const currentPlaneSpec = planes[settings.plane] ?? planes[0];
   const currentMapSpec = maps[settings.map] ?? maps[0];
   const bestTimes = trialRecords(pilotLog, settings.superpowers).bestTimeTrials;
 
   return (
     <>
-    <div ref={uiRef} inert={blocked} aria-hidden={blocked || undefined} onPointerDownCapture={activateAudio}>
+    <div ref={uiRef} inert={blocked} aria-hidden={blocked || undefined}>
       {scene === 'hangar' && <div className="alpine" aria-hidden="true"/>}
       <canvas id="scene" ref={sceneRef} aria-label="Flight world" />
       <canvas id="overlay" ref={overlayRef} aria-hidden="true" />
@@ -1464,8 +1499,10 @@ export const App: React.FC = () => {
           superpowers={settings.superpowers}
           configure={updateSettings}
           sound={settings.sound || settings.music}
+          unlockMusic={unlockMusic}
           notify={showToast}
           toggleSound={()=>{
+            if (unlockMusic) return activateAudio();
             if(settings.sound || settings.music){
               lastAudio.current={sound:settings.sound,music:settings.music};
               updateSettings({sound:false,music:false});

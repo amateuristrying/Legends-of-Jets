@@ -23,7 +23,8 @@ Drag the aircraft to inspect it. Use the arrows to cycle through your unlocked f
 - Drag the left stick to steer. You can hold **Fire** for the cannon while steering and holding **Boost** or **Brake**. Tap **Roll** or **Flare** for a single maneuver.
 - Tap the launcher below **Fire** to fire the selected weapon. The circular arrows switch between **RKT** (unguided rockets) and **MSL** (guided missiles) without firing. Both controls show remaining ammo. Wait for the missile button to turn green before launching.
 - Every player starts with **6 rockets and 2 missiles** in solo and Crew. A depot fills your aircraft to the capacities below.
-- Turn up effects in Settings for sampled cannon bursts, missile launches, rocket fire and jet flybys. The offline build includes the audio files.
+- The background track by vanagas starts in the hangar, loops, and plays more quietly in flight. On phones, rotate to landscape first. If autoplay is blocked, tap anywhere or press a key. Returning to portrait or switching tabs pauses the music without resetting your place.
+- Adjust **Music volume** and **SFX Volume** separately in Settings. The web version streams the music as stereo AAC. The offline HTML includes the recording and sound effects.
 - In a solo session, press **Escape** or **Pause** for restart and **Photo mode**. Drag to orbit, adjust zoom and tilt, and choose **Save PNG** for a frame without the HUD. The flight stays paused when you leave photo mode.
 - New pilots start with **Auto** render detail. It adjusts the 3D buffer between 640 and 1920 pixels wide, within display limits. The HUD renders separately. Existing manual preferences are kept.
 
@@ -48,7 +49,7 @@ Terrain generation and landmark collision boundaries are shared by the client an
 ### Flight Physics, Fuel & Combat Systems
 * **Arcade & Sim-Lite Flight Models**: Toggleable handling with dive acceleration, climb speed bleed, high-G energy loss, stall warning/recovery, and full 3D wingtip contrails anchored to each jet's exact wing geometry.
 * **Dynamic Fuel & Central Refuel Depot**: Unified fuel burn scaled by throttle/airspeed, climbing, high-G turns, and afterburner (`~3x` burn), triggering **BINGO FUEL** (`<20%`) alerts and **Engine Flameout** (`0%`). Flying into the central depot at `[0, tunnelAltitude, 0]` inside either volcano, or at 94 m over the Alder River at the origin, restores **100% fuel**, **hull**, and **missiles/rockets/flares**.
-* **Diegetic Cockpits, Tactical Radar & Audio**: Per-jet Canvas 2D cockpits with 360° RWR, dynamic gun lead pip, off-screen threat arrows, Boss HP bar, live tactical minimap (`R`), and a Web Audio synthesizer (per-jet turbine profiles, IR lock growl, GPWS pull-up alerts, and toggleable synth soundtrack).
+* **Diegetic Cockpits, Tactical Radar & Audio**: Per-jet Canvas 2D cockpits with 360° RWR, dynamic gun lead pip, off-screen threat arrows, Boss HP bar, live tactical minimap (`R`), Web Audio effects (per-jet turbine profiles, IR lock growl and GPWS pull-up alerts), and a streaming soundtrack.
 
 ### 5 Playable Airframes
 

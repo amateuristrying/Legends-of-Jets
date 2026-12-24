@@ -27,6 +27,12 @@ html = html.replace(/<link[^>]+rel="manifest"[^>]*>/g, "");
 const fontLicense = await readFile(path.join(root, 'public/Archivo-LICENSE.txt'), 'utf8');
 html = html.replace('</head>', () => `<script type="text/plain" id="archivo-license">\n${fontLicense}\n</script>\n</head>`);
 
+// Keep the offline recording out of the JS bundle and its startup parser.
+const music = html.match(/<audio\b[^>]*id="soundtrack"[^>]*>\s*<source\s+src="([^"]+)"/i);
+if (!music) throw Error('Missing soundtrack in offline build');
+const recording = await readFile(path.join(distDir, music[1]));
+html = html.replace(music[1], () => 'data:audio/mp4;base64,' + recording.toString('base64'));
+
 // Inline all stylesheet <link rel="stylesheet" ...> tags
 const linkRegex = /<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["'][^>]*\/?>/gi;
 for (const match of [...html.matchAll(linkRegex)]) {

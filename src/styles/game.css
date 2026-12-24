@@ -1079,6 +1079,13 @@ kbd {
 .tools {gap:clamp(8px,1.3vw,28px);}
 .tools button {padding:6px;}
 .tools svg {width:22px;height:22px;}
+.tools [data-audio-toggle] {position:relative;}
+.music-hint {
+  position:absolute;top:100%;left:50%;transform:translateX(-50%);
+  white-space:nowrap;padding:4px 7px;border-radius:4px;
+  background:#07182dd9;color:#fff;
+  font:600 10px/1.15 Archivo,sans-serif;letter-spacing:.02em;
+}
 .deck-main { display:flex; min-height: 0; align-items:center; }
 .spec {width: clamp(245px,21vw,460px);position:relative;z-index:1;}
 .kicker { color:#ff874d; gap:12px; letter-spacing:.18em; font-size:clamp(11px,.94vw,17px); }

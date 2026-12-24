@@ -58,6 +58,7 @@ interface Props {
   cycle: (dir: number) => void;
   rotate: (angle: number) => void;
   sound: boolean;
+  unlockMusic: boolean;
   toggleSound: () => void;
   mode: number;
   selectMode: (index: number) => void;
@@ -79,11 +80,13 @@ export function Hangar({
   cycle,
   rotate,
   sound,
+  unlockMusic,
   toggleSound,
   mode,
   selectMode,
   notify,
 }: Props) {
+  const audioAction = unlockMusic ? 'Play music' : sound ? 'Mute audio' : 'Enable audio';
   const [name, model] = aircraft.name.split(' ');
   const dedicated = modeNames[mode] === 'Superpowers';
   const hasBots = modeNames[mode] !== 'Time Trials' && modeNames[mode] !== 'Free Flight';
@@ -133,11 +136,13 @@ export function Hangar({
         </nav>
         <div className="tools">
           <button
-            aria-label={sound ? 'Mute audio' : 'Enable audio'}
-            title={sound ? 'Mute audio' : 'Enable audio'}
+            data-audio-toggle
+            aria-label={audioAction}
+            title={audioAction}
             onClick={toggleSound}
           >
             <Icon name={sound ? 'sound' : 'mute'} />
+            {unlockMusic && <span className="music-hint">Play music</span>}
           </button>
           <FullscreenButton notify={notify} />
           <button aria-label="Settings" title="Settings" onClick={() => open('settings')}>
