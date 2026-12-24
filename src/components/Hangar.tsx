@@ -1,7 +1,8 @@
 import { FullscreenButton } from './DisplayMode';
 import { finishCount, finishFor } from '../engine/livery';
 import { useRef } from 'react';
-import type { PlaneSpec } from '../engine/types';
+import type { GameSettings, PlaneSpec } from '../engine/types';
+import { DIFFICULTY_LABELS } from '../../shared/combat-rules.js';
 
 const icons = {
   fly: 'M12 2 14 9 22 15V17L14 14 13 19 16 21V22L12 21 8 22V21L11 19 10 14 2 17V15L10 9Z',
@@ -47,6 +48,9 @@ interface Props {
   map: string;
   atmosphere: string;
   inactive: boolean;
+  botDifficulty: GameSettings['botDifficulty'];
+  superpowers: boolean;
+  configure: (patch: Partial<Pick<GameSettings, 'botDifficulty' | 'superpowers'>>) => void;
   open: (
     panel: 'pilotlog' | 'maps' | 'planes' | 'settings' | 'campaign' | 'skirmish' | 'powers' | 'timetrial' | 'crew'
   ) => void;
@@ -67,6 +71,9 @@ export function Hangar({
   map,
   atmosphere,
   inactive,
+  botDifficulty,
+  superpowers,
+  configure,
   open,
   launch,
   cycle,
@@ -78,6 +85,9 @@ export function Hangar({
   notify,
 }: Props) {
   const [name, model] = aircraft.name.split(' ');
+  const dedicated = modeNames[mode] === 'Superpowers';
+  const hasBots = modeNames[mode] !== 'Time Trials' && modeNames[mode] !== 'Free Flight';
+  const powersEnabled = dedicated || superpowers;
   const drag = useRef<number | null>(null);
   const play = (index: number) => {
     if (index === 0) open('campaign');
@@ -216,7 +226,28 @@ export function Hangar({
         <div className="mode-heading" data-hangar-intro>
           <strong>Select mode</strong>
           <i />
-          <button onClick={() => open('maps')} title="Free flight and survival map">
+          <div className="flight-options" role="group" aria-label="Flight options">
+            {hasBots && (
+              <label className="bot-choice" title="Auto follows the mission or wave. Skirmish and Superpowers default to Medium.">
+                <span>Bots</span>
+                <select aria-label="Bot difficulty" value={botDifficulty}
+                  onChange={e => configure({botDifficulty: e.target.value as GameSettings['botDifficulty']})}>
+                  <option value="auto">Auto</option>
+                  {Object.entries(DIFFICULTY_LABELS).map(([value,label]) =>
+                    <option key={value} value={value}>{label}</option>
+                  )}
+                </select>
+                <Icon name="right" />
+              </label>
+            )}
+            <button className="power-choice" role="switch" aria-label="Superpowers" aria-checked={powersEnabled}
+              disabled={dedicated} onClick={() => configure({superpowers: !superpowers})}
+              title={dedicated ? 'Always on in Superpowers mode' : 'Cyan for Turbo, purple for Invisibility, gold for Immortality'}>
+              Superpowers
+              {dedicated ? <b>Always on</b> : <span className="power-track" aria-hidden="true" />}
+            </button>
+          </div>
+          <button className="deck-map" onClick={() => open('maps')} title="Free flight and survival map">
             <Icon name="pin" />
             {map}
             <span>/</span>

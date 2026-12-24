@@ -1,3 +1,4 @@
+import { DIFFICULTY_LABELS } from '../../shared/combat-rules.js';
 import { finishCount } from './livery';
 import type { GameSettings, KeyBindings, MedalRank, PilotLog } from './types';
 import { clamp, maps, planes } from './world';
@@ -22,6 +23,8 @@ export const DEFAULT_BINDINGS: KeyBindings = {
 };
 
 export const DEFAULT_SETTINGS: GameSettings = {
+  botDifficulty: 'auto',
+  superpowers: false,
   liveries: {},
   map: 0,
   atmosphere: 'day',
@@ -60,6 +63,10 @@ export function loadSettings(): GameSettings {
   };
   try {
     const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+    if (typeof raw.superpowers === 'boolean') result.superpowers = raw.superpowers;
+    if (typeof raw.botDifficulty === 'string' && Object.hasOwn(DIFFICULTY_LABELS,raw.botDifficulty)) {
+      result.botDifficulty = raw.botDifficulty;
+    }
     for(const plane of planes){
       const finish=raw.liveries?.[plane.id];
       if(Number.isInteger(finish) && finish>=0 && finish<finishCount) result.liveries[plane.id]=finish;
@@ -121,6 +128,9 @@ export function loadPilotLog(): PilotLog {
     }
     if (raw.bestTimeTrials && typeof raw.bestTimeTrials === 'object') {
       result.bestTimeTrials = raw.bestTimeTrials;
+    }
+    if (raw.poweredTrials?.bestTimeTrials && typeof raw.poweredTrials.bestTimeTrials === 'object') {
+      result.poweredTrials = raw.poweredTrials;
     }
     if (raw.bestSplits && typeof raw.bestSplits === 'object') result.bestSplits = raw.bestSplits;
     if (typeof raw.bestSurvivalWave === 'number') result.bestSurvivalWave = raw.bestSurvivalWave;
@@ -193,12 +203,17 @@ export function findNewlyUnlockedPlanes(before: PilotLog, after: PilotLog): numb
     .map((p) => p.id);
 }
 
-export function recordTrial(log: PilotLog, course: import('./types').TrialCourse, splits: number[]): PilotLog {
+export function trialRecords(log: PilotLog, powered: boolean): NonNullable<PilotLog['poweredTrials']> {
+  return powered ? log.poweredTrials ?? { bestTimeTrials: {} } : log;
+}
+
+export function recordTrial(log: PilotLog, course: import('./types').TrialCourse, splits: number[], powered = false): PilotLog {
   const time = splits.at(-1);
-  if (!time || time >= (log.bestTimeTrials[course] ?? Infinity)) return log;
-  return {
-    ...log,
-    bestTimeTrials: {...log.bestTimeTrials, [course]: time},
-    bestSplits: {...log.bestSplits, [course]: [...splits]},
+  const records = trialRecords(log, powered);
+  if (!time || time >= (records.bestTimeTrials[course] ?? Infinity)) return log;
+  const updated = {
+    bestTimeTrials: { ...records.bestTimeTrials, [course]: time },
+    bestSplits: { ...records.bestSplits, [course]: [...splits] },
   };
+  return powered ? { ...log, poweredTrials: updated } : { ...log, ...updated };
 }

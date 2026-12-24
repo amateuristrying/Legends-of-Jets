@@ -9,6 +9,7 @@ export interface CrewRules {
   mode: 'duel' | 'bots';
   seconds: 180 | 300;
   difficulty: BotDifficulty;
+  superpowers?: boolean;
   map: 0 | 1;
   night: boolean;
 }
@@ -53,6 +54,8 @@ export interface CrewSnapshot {
     hits: number;
     lockProgress: number;
     rearmCooldowns: number[];
+    powerReadyAt?: number[];
+    pickup?: { power: import('./powers').Power; at: number };
     inputAck: number;
     flight: FlightState;
     arms: WeaponsState;

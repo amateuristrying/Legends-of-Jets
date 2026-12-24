@@ -1,4 +1,4 @@
-import { POWER_NAMES } from './powers';
+import { tickPowers } from '../../shared/power-rules.js';
 import type { ControlInput, FlightModelMode, FlightState, Vec3 } from './types';
 import { add, clamp, forward, mix, planes, respawnPosition, scale, solidAt } from './world';
 
@@ -58,12 +58,7 @@ export function stepFlight(
     return;
   }
 
-  if (flight.powers) {
-    for (const key of POWER_NAMES) {
-      const remaining = flight.powers[key] - dt;
-      flight.powers[key] = remaining < 1e-8 ? 0 : remaining;
-    }
-  }
+  tickPowers(flight, dt);
   if (flight.spawnGuard) flight.spawnGuard = Math.max(0, flight.spawnGuard - dt);
   const plane = planes[flight.type] ?? planes[0];
   const turnIn = clamp(input.turn ?? 0, -1, 1);

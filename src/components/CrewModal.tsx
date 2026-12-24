@@ -2,11 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { DIFFICULTY_LABELS } from '../../shared/combat-rules.js';
 import { CrewClient, type CrewLobby, type CrewProfile, type CrewRules } from '../engine/crew';
 import { isPlaneUnlocked } from '../engine/storage';
-import type { PilotLog } from '../engine/types';
+import type { GameSettings, PilotLog } from '../engine/types';
 import { planes } from '../engine/world';
 
 interface Props {
   crew: CrewClient;
+  defaults: Pick<GameSettings, 'botDifficulty' | 'superpowers'>;
   currentPlane: number;
   pilotLog: PilotLog;
   onChangePlane: (plane: number) => void;
@@ -16,6 +17,7 @@ interface Props {
 
 export const CrewModal: React.FC<Props> = ({
   crew,
+  defaults,
   currentPlane,
   pilotLog,
   onChangePlane,
@@ -32,7 +34,8 @@ export const CrewModal: React.FC<Props> = ({
     seats: 2,
     mode: 'duel',
     seconds: 180,
-    difficulty: 'veteran',
+    difficulty: defaults.botDifficulty === 'auto' ? 'veteran' : defaults.botDifficulty,
+    superpowers: defaults.superpowers,
     map: 0,
     night: false,
   });
@@ -124,6 +127,7 @@ export const CrewModal: React.FC<Props> = ({
             <p>
               {lobby.rules.seats} Players · {lobby.rules.seconds / 60} min ·{' '}
               {lobby.rules.map === 0 ? 'Ember Canyon' : 'Frostline Reach'}
+              {lobby.rules.superpowers && ' · Superpowers on'}
               {lobby.rules.mode === 'bots' ? ` · ${DIFFICULTY_LABELS[lobby.rules.difficulty]}` : ''}
             </p>
             <div className="row">
@@ -283,7 +287,7 @@ export const CrewModal: React.FC<Props> = ({
                   {profile.rooms.map((room) => (
                     <li key={room.id}>
                       <strong>
-                        {room.members[0]?.name} · {room.rules.mode === 'duel' ? 'Deathmatch' : 'vs Bots'}
+                        {room.rules.superpowers && 'Superpowers · '}{room.members[0]?.name} · {room.rules.mode === 'duel' ? 'Deathmatch' : 'vs Bots'}
                       </strong>
                       <button
                         className="primary"
@@ -349,6 +353,14 @@ export const CrewModal: React.FC<Props> = ({
                   </select>
                 </label>
               )}
+              <label>
+                Superpowers
+                <select value={rules.superpowers ? 'on' : 'off'}
+                  onChange={e => setRules({ ...rules, superpowers: e.target.value === 'on' })}>
+                  <option value="off">Off</option>
+                  <option value="on">On</option>
+                </select>
+              </label>
               <label>
                 Length
                 <select

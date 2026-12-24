@@ -1,4 +1,6 @@
-import { POWER_DURATION, powerGates, outOfRange, type Power } from './powers';
+import { powerGates, outOfRange, type Power } from './powers';
+import { collectPower, crossesGate, crewPowerGates } from '../../shared/power-rules.js';
+export { crossesGate } from '../../shared/power-rules.js';
 import { createRearmRings, DIFFICULTY_LABELS, rearmThroughRing, type LockView } from '../../shared/combat-rules.js';
 import type {
   AircraftEntity,
@@ -59,17 +61,6 @@ export function gateYaw(rings: RingCheckpoint[], index: number): number {
   const entry = (rings[index - 1] ?? rings[index]).pos;
   const exit = (rings[index + 1] ?? rings[index]).pos;
   return Math.atan2(exit[0]-entry[0], exit[2]-entry[2]);
-}
-
-// Sweep the segment through the same plane used by the rendered gate.
-// Approaching the rim or flying alongside it does not count as a crossing.
-export function crossesGate(gate: Pick<RingCheckpoint, 'pos' | 'radius'>, yaw: number, before: Vec3, after: Vec3): boolean {
-  const nx = Math.sin(yaw), nz = Math.cos(yaw);
-  const side = (p: Vec3) => (p[0]-gate.pos[0])*nx + (p[2]-gate.pos[2])*nz;
-  const a = side(before), b = side(after);
-  if(a*b > 0 || a === b) return false;
-  const crossing = add(before,scale(sub(after,before),a/(a-b)));
-  return dist3(gate.pos,crossing) <= gate.radius;
 }
 
 export function buildCalderaRings(): RingCheckpoint[] {
@@ -208,7 +199,7 @@ function spawnEnemyWave(
   difficulty: BotDifficulty,
   waveNum: number,
   rear = false,
-  boss?: { name: string; plane: number }
+  boss?: { name: string; plane: number; difficulty?: BotDifficulty }
 ): AircraftEntity[] {
   const list: AircraftEntity[] = [];
   for (let i = 0; i < count; i++) {
@@ -243,7 +234,7 @@ function spawnEnemyWave(
               ? 280
               : 260;
     list.push(
-      createAircraft(`boss-${boss.name}`, boss.name, boss.plane, bPos, false, count, 'ace', {
+      createAircraft(`boss-${boss.name}`, boss.name, boss.plane, bPos, false, count, boss.difficulty ?? 'ace', {
         isBoss: true,
         bossProfile,
         hp: bossHp,
@@ -294,12 +285,18 @@ export function createMission(
   opts?: {
     levelId?: number;
     skirmish?: SkirmishConfig;
+    botDifficulty?: BotDifficulty | 'auto';
+    superpowers?: boolean;
     timeTrialCourse?: TrialCourse;
     map?: number;
   }
 ): MissionState {
+  const difficulty = opts?.botDifficulty === 'auto' ? undefined : opts?.botDifficulty;
+  const map = opts?.map ?? opts?.skirmish?.map ??
+    (mode === 'story' ? getCampaignLevel(opts?.levelId ?? 1).map : Number(opts?.timeTrialCourse === 'glacier'));
   const base: MissionState = {
     mode,
+    botDifficulty: difficulty,
     phase: 'free-flight',
     time: 0,
     phaseTime: 0,
@@ -314,10 +311,7 @@ export function createMission(
     groundTargets: [],
     rings: [],
     nextRingIndex: 0,
-    rearmRings: createRearmRings(
-      opts?.map ?? opts?.skirmish?.map ?? (mode === 'story' ? getCampaignLevel(opts?.levelId ?? 1).map : Number(opts?.timeTrialCourse === 'glacier')),
-      height
-    ),
+    rearmRings: createRearmRings(map, height),
     shots: [],
     effects: [],
     arms: createWeapons(flight.type),
@@ -335,6 +329,15 @@ export function createMission(
     refuelCooldown: 0,
     triggeredBeats: new Set(),
   };
+
+  // Wait until course geometry exists before placing the optional pickups.
+  function configuredMission() {
+    if (opts?.superpowers && !base.powerGates) {
+      base.powerGates = mode === 'crew' ? crewPowerGates(map, height)
+        : powerGates(flight,map,base.rings,base.level?.ceilingLimit);
+    }
+    return base;
+  }
 
   if (mode === 'story') {
     const level = getCampaignLevel(opts?.levelId ?? 1);
@@ -356,7 +359,7 @@ export function createMission(
           'standard'
         )
       );
-      base.enemies = spawnEnemyWave(flight, 5, 'standard', 1, true);
+      base.enemies = spawnEnemyWave(flight, 5, difficulty ?? 'standard', 1, true);
     } else {
       base.phase = level.archetype === 'recon-rings' || level.archetype === 'low-ceiling' ? 'rings' : 'combat';
       for (let i = 0; i < level.allyCount; i++) {
@@ -380,10 +383,10 @@ export function createMission(
       base.enemies = spawnEnemyWave(
         flight,
         level.enemyCount,
-        level.difficulty,
+        difficulty ?? level.difficulty,
         1,
         false,
-        level.bossName ? { name: level.bossName, plane: level.bossPlane ?? 2 } : undefined
+        level.bossName ? { name: level.bossName, plane: level.bossPlane ?? 2, difficulty } : undefined
       );
       base.groundTargets = buildGroundTargets(level);
       if (level.ringCount) {
@@ -401,22 +404,24 @@ export function createMission(
       base.triggeredBeats.add('start');
       tell(base, `${firstBeat.speaker} • ${firstBeat.line}`);
     }
-    return base;
+    return configuredMission();
   }
 
   if (mode === 'skirmish' || mode === 'powers') {
-    const cfg: SkirmishConfig = opts?.skirmish ?? {
-      map: 0,
+    const cfg: SkirmishConfig = {
+      map,
       atmosphere: 'day',
       difficulty: 'veteran',
       preset: '2v2',
+      ...opts?.skirmish,
     };
+    if (difficulty) cfg.difficulty = difficulty;
     base.skirmishConfig = cfg;
     base.phase = 'combat';
     if (mode === 'powers') {
       base.maxWaves = 3;
       startPowerWave(base, flight, cfg);
-      return base;
+      return configuredMission();
     }
     const counts = { '1v1': [0, 1], '1v3': [0, 3], '2v2': [1, 2], '3v3': [2, 3] }[cfg.preset];
     for (let i = 0; i < counts[0]; i++) {
@@ -434,7 +439,7 @@ export function createMission(
     }
     base.enemies = spawnEnemyWave(flight, counts[1], cfg.difficulty, 1, false);
     tell(base, `SKIRMISH ${cfg.preset.toUpperCase()} • ${DIFFICULTY_LABELS[cfg.difficulty].toUpperCase()} BOTS`);
-    return base;
+    return configuredMission();
   }
 
   if (mode === 'timetrial') {
@@ -450,19 +455,19 @@ export function createMission(
         ? 'CALDERA TIME TRIAL • Thread all 8 volcanic rings!'
         : 'GLACIER VAULT TRIAL • Thread all 8 arctic rings!'
     );
-    return base;
+    return configuredMission();
   }
 
   if (mode === 'survival') {
     base.phase = 'combat';
     base.maxWaves = 999;
-    base.enemies = spawnEnemyWave(flight, 3, 'standard', 1, false);
+    base.enemies = spawnEnemyWave(flight, 3, difficulty ?? 'standard', 1, false);
     base.rings = [spawnRearmRing(flight, opts?.map ?? 0)];
     tell(base, 'WAVE 1 • Survive & fly through green rings to rearm');
-    return base;
+    return configuredMission();
   }
 
-  return base;
+  return configuredMission();
 }
 
 export function selectRelay(mission: MissionState, id: string | undefined): void {
@@ -574,23 +579,20 @@ export function stepMission(
   }
 
   let power: Power | undefined;
-  if (mission.powerGates && mission.phase === 'combat' && !flight.death && !flight.recovered) {
-    if (outOfRange(mission.powerGates, flight)) mission.powerGates = powerGates(flight,map);
-    for (const gate of mission.powerGates) {
-      if (gate.readyAt > mission.time || !crossesGate(gate,gate.yaw,previousPos,flight.pos)) continue;
-      power = gate.power;
-      flight.powers ??= { turbo: 0, cloak: 0, shield: 0 };
-      flight.powers[power] = POWER_DURATION;
-      gate.readyAt = mission.time + 14;
+  if (mission.powerGates && mission.mode !== 'crew' && mission.phase !== 'complete' &&
+      mission.phase !== 'failed' && !flight.death && !flight.recovered) {
+    if (outOfRange(mission.powerGates, flight)) {
+      mission.powerGates = powerGates(flight,map,mission.rings,mission.level?.ceilingLimit);
+    }
+    power = collectPower(mission.powerGates,flight,previousPos,mission.time);
+    if (power) {
       mission.pickup = { power, at: mission.time };
-      // The timed pickup banner supersedes older damage and launch messages.
-      mission.message = '';
+      if (mission.mode === 'powers') mission.message = '';
       if (power === 'cloak') {
         for (const shot of mission.shots) {
           if (shot.target === flight) { shot.target = null; shot.decoyed = true; }
         }
       }
-      break;
     }
   }
   if (mission.phase === 'ambush') updateDeadAirAmbush(mission, flight);
@@ -815,7 +817,7 @@ export function stepMission(
         if (mission.wave < mission.maxWaves) {
           mission.wave++;
           const diff: BotDifficulty =
-            mission.wave >= 3 ? 'ace' : lvl.difficulty;
+            mission.botDifficulty ?? (mission.wave >= 3 ? 'ace' : lvl.difficulty);
           mission.enemies = spawnEnemyWave(flight, lvl.enemyCount, diff, mission.wave, false);
           if (lvl.archetype === 'survival') {
             mission.rings = [spawnRearmRing(flight, map)];
@@ -853,7 +855,7 @@ export function stepMission(
       mission.wave++;
       const count = Math.min(8, 2 + mission.wave);
       const diff: BotDifficulty =
-        mission.wave >= 5 ? 'ace' : mission.wave >= 3 ? 'veteran' : 'standard';
+        mission.botDifficulty ?? (mission.wave >= 5 ? 'ace' : mission.wave >= 3 ? 'veteran' : 'standard');
       mission.enemies = spawnEnemyWave(flight, count, diff, mission.wave, false);
       mission.rings = [spawnRearmRing(flight, map)];
       tell(mission, `WAVE ${mission.wave} • ${count} ${DIFFICULTY_LABELS[diff].toUpperCase()} HOSTILES · Rearm ring deployed`);

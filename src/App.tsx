@@ -50,6 +50,7 @@ import {
   loadSettings,
   recordCampaignClear,
   recordTrial,
+  trialRecords,
   resetPilotLog,
   savePilotLog,
   saveSettings,
@@ -404,6 +405,8 @@ export const App: React.FC = () => {
       setNewlyUnlockedPlanes([]);
 
       const m = createMission(mode, f, {
+        superpowers: mode === 'crew' ? crewLatestRef.current?.rules.superpowers : settingsRef.current.superpowers,
+        botDifficulty: mode === 'crew' ? crewLatestRef.current?.rules.difficulty : settingsRef.current.botDifficulty,
         levelId: opts?.levelId,
         skirmish: opts?.skirmish,
         timeTrialCourse: opts?.timeTrialCourse,
@@ -412,8 +415,9 @@ export const App: React.FC = () => {
       m.flightRegion = map;
       m.tunnelStart = opts?.caldera ? 'caldera' : opts?.glacier ? 'glacier' : undefined;
       if(m.timeTrialCourse) {
-        m.trialBest = pilotLogRef.current.bestTimeTrials[m.timeTrialCourse];
-        m.trialBestSplits = pilotLogRef.current.bestSplits?.[m.timeTrialCourse];
+        const records = trialRecords(pilotLogRef.current, Boolean(m.powerGates));
+        m.trialBest = records.bestTimeTrials[m.timeTrialCourse];
+        m.trialBestSplits = records.bestSplits?.[m.timeTrialCourse];
       }
       if (opts?.caldera) {
         m.message = 'ASHMOUTH CALDERA • Enter at 137 m · B airbrake · Four cardinal exits';
@@ -874,6 +878,14 @@ export const App: React.FC = () => {
                   m.hitMarker = 0.22;
                   audioRef.current?.feedback('hit', settingsRef.current);
                 }
+                if (own.pickup && own.pickup.at !== m.pickup?.at && snap.time - own.pickup.at < .5) {
+                  audioRef.current?.playSample('pass', settingsRef.current, 1.45, .78);
+                }
+                m.pickup = own.pickup;
+                own.powerReadyAt?.forEach((readyAt,index) => {
+                  const gate = m.powerGates?.[index];
+                  if (gate) gate.readyAt = readyAt;
+                });
                 own.rearmCooldowns?.forEach((seconds, index) => {
                   const ring = m.rearmRings[index];
                   if (ring) ring.readyAt = snap.time + seconds;
@@ -881,7 +893,8 @@ export const App: React.FC = () => {
                 const respawned = own.flight.recovered || (f.death > 0 && own.flight.death <= 0) ||
                   (prior !== undefined && own.deaths !== prior.deaths && own.flight.death <= 0);
                 const discontinuity = !synced || respawned || (f.death > 0) !== (own.flight.death > 0);
-                Object.assign(f, prediction.reconcile(f, own.flight, own.inputAck ?? Infinity, curMap, discontinuity));
+                const corrected = prediction.reconcile(f, own.flight, own.inputAck ?? Infinity, curMap, discontinuity);
+                Object.assign(f, corrected, { powers: corrected.powers });
                 prevFlightRef.current = { ...f };
                 if (discontinuity) crewAccumulator = 0;
                 if (respawned) {
@@ -892,7 +905,8 @@ export const App: React.FC = () => {
                 crewSyncedRef.current = snap;
               }
               const contacts = timeline.from.pilots
-                .filter((p) => p.id !== own.id && p.flight.death <= 0)
+                .filter((p) => p.id !== own.id && p.flight.death <= 0 &&
+                  (p.team === own.team || !p.flight.powers?.cloak))
                 .map((p) => {
                   const fp = sampleCrewPilot(p, timeline);
                   const friendly = p.team === own.team;
@@ -906,9 +920,9 @@ export const App: React.FC = () => {
                     roll: fp.roll,
                     bank: fp.bank,
                     speed: fp.speed,
-                    boost: fp.boost,
+                    boost: fp.powers?.turbo && fp.boost > .5 ? 2.65 : fp.boost,
                     friendly,
-                    tint: friendly ? ([0.2, 0.72, 0.86] as Vec3) : ([0.86, 0.23, 0.21] as Vec3),
+                    tint: fp.powers?.shield ? POWERS.shield.tint : friendly ? ([0.2, 0.72, 0.86] as Vec3) : ([0.86, 0.23, 0.21] as Vec3),
                     index: 0,
                     hp: fp.hull,
                     maxHp: fp.maxHull ?? (planes[fp.type]?.hull ?? 100),
@@ -1027,7 +1041,7 @@ export const App: React.FC = () => {
                     const course = m.timeTrialCourse;
                     const splits = m.trialSplits ?? [];
                     setPilotLog((prev) => {
-                      const next = recordTrial(prev,course,splits);
+                      const next = recordTrial(prev,course,splits,Boolean(m.powerGates));
                       savePilotLog(next);
                       return next;
                     });
@@ -1415,6 +1429,7 @@ export const App: React.FC = () => {
 
   const currentPlaneSpec = planes[settings.plane] ?? planes[0];
   const currentMapSpec = maps[settings.map] ?? maps[0];
+  const bestTimes = trialRecords(pilotLog, settings.superpowers).bestTimeTrials;
 
   return (
     <>
@@ -1437,6 +1452,9 @@ export const App: React.FC = () => {
           }}
           rotate={delta=>{orbit.current+=delta;}}
           mode={modeIndex} selectMode={setModeIndex}
+          botDifficulty={settings.botDifficulty}
+          superpowers={settings.superpowers}
+          configure={updateSettings}
           sound={settings.sound || settings.music}
           notify={showToast}
           toggleSound={()=>{
@@ -1449,7 +1467,12 @@ export const App: React.FC = () => {
           atmosphere={settings.atmosphere}
           inactive={loading || Boolean(modal)}
           open={panel=>{
-            if (panel === 'skirmish' || panel === 'powers') setSkirmishCfg(prev=>({...prev,map:settings.map,atmosphere:settings.atmosphere}));
+            if (panel === 'skirmish' || panel === 'powers') {
+              setSkirmishCfg(prev => ({
+                ...prev, map: settings.map, atmosphere: settings.atmosphere,
+                difficulty: settings.botDifficulty === 'auto' ? 'veteran' : settings.botDifficulty,
+              }));
+            }
             setModal(panel);
           }}
           launch={launchMode}
@@ -1705,6 +1728,7 @@ export const App: React.FC = () => {
       {/* ==================== MODALS ==================== */}
       {modal === 'campaign' && (
         <CampaignModal
+          settings={settings}
           pilotLog={pilotLog}
           onLaunchLevel={(id) => launchMode('story', { levelId: id })}
           onClose={() => setModal(null)}
@@ -1737,6 +1761,7 @@ export const App: React.FC = () => {
 
       {modal === 'crew' && (
         <CrewModal
+          defaults={settings}
           crew={crewRef.current!}
           currentPlane={settings.plane}
           pilotLog={pilotLog}
@@ -1870,7 +1895,7 @@ export const App: React.FC = () => {
             </button>
             <span className="eyebrow">{modal === 'powers' ? 'THREE WAVES • WEAPONS RELOAD EACH WAVE' : 'OFFLINE DOGFIGHT VS SMART BOTS'}</span>
             <h2>{modal === 'powers' ? 'Superpowers' : 'Skirmish Setup'}</h2>
-            {modal === 'powers' && <div className="power-guide">
+            {(modal === 'powers' || settings.superpowers) && <div className="power-guide">
               <p>Fly through a hoop for seven seconds of power. Combine different colors.</p>
               {POWER_NAMES.map(key => <div key={key}>
                 <b style={{color:POWERS[key].color}}>{POWERS[key].name}</b>
@@ -1899,7 +1924,10 @@ export const App: React.FC = () => {
                     key={d}
                     aria-pressed={skirmishCfg.difficulty === d}
                     className={skirmishCfg.difficulty === d ? 'active' : ''}
-                    onClick={() => setSkirmishCfg({ ...skirmishCfg, difficulty: d })}
+                    onClick={() => {
+                      setSkirmishCfg({ ...skirmishCfg, difficulty: d });
+                      updateSettings({botDifficulty:d});
+                    }}
                   >
                     {DIFFICULTY_LABELS[d]}
                   </button>
@@ -1949,13 +1977,14 @@ export const App: React.FC = () => {
             </button>
             <span className="eyebrow">PRECISION RING COURSES</span>
             <h2>Time Trials</h2>
+            {settings.superpowers && <p className="trial-power-note">Superpowers on · Powered times and splits are saved separately.</p>}
             <div className="cards courses">
               <div className="card">
                 <div className="map-art sky" />
                 <small>EMBER CANYON · 10 GATES · BEGINNER</small>
                 <h3>Skyline Sprint</h3>
                 <p>Learn to bank and climb above the caldera. Best{' '}
-                  {pilotLog.bestTimeTrials.skyline ? pilotLog.bestTimeTrials.skyline.toFixed(2)+'s' : '—'}
+                  {bestTimes.skyline ? bestTimes.skyline.toFixed(2)+'s' : '—'}
                 </p>
                 <button className="primary" onClick={()=>launchMode('timetrial',{timeTrialCourse:'skyline'})}>Run Skyline Sprint</button>
               </div>
@@ -1965,7 +1994,7 @@ export const App: React.FC = () => {
                 <h3>Ashmouth Caldera Circuit</h3>
                 <p>
                   Enter at 137m ASL and thread all four volcanic tunnels. Best:{' '}
-                  {pilotLog.bestTimeTrials.caldera ? `${pilotLog.bestTimeTrials.caldera.toFixed(1)}s` : 'Unset'}
+                  {bestTimes.caldera ? `${bestTimes.caldera.toFixed(1)}s` : 'Unset'}
                 </p>
                 <button
                   className="primary"
@@ -1980,7 +2009,7 @@ export const App: React.FC = () => {
                 <h3>Glacier Vault Circuit</h3>
                 <p>
                   Enter at 124m ASL and carve through the crystalline ice cavern. Best:{' '}
-                  {pilotLog.bestTimeTrials.glacier ? `${pilotLog.bestTimeTrials.glacier.toFixed(1)}s` : 'Unset'}
+                  {bestTimes.glacier ? `${bestTimes.glacier.toFixed(1)}s` : 'Unset'}
                 </p>
                 <button
                   className="primary"
@@ -2061,6 +2090,7 @@ export const App: React.FC = () => {
             </p>}
             {missionRef.current.timeTrialCourse && (
               <div className="trial-report">
+                {missionRef.current.powerGates && <small>SUPERPOWERS ON</small>}
                 <strong>{missionRef.current.phase === 'complete'
                   ? (!missionRef.current.trialBest || missionRef.current.time < missionRef.current.trialBest ? 'Personal best' : 'Finish time')
                   : 'Gates cleared'} · {missionRef.current.phase === 'complete' ? missionRef.current.time.toFixed(2)+'s'

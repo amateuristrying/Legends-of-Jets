@@ -235,6 +235,7 @@ export interface CampaignLevel {
 
 export interface MissionState {
   mode: GameMode;
+  botDifficulty?: BotDifficulty;
   levelId?: number;
   level?: CampaignLevel;
   skirmishConfig?: SkirmishConfig;
@@ -321,6 +322,8 @@ export interface KeyBindings {
 }
 
 export interface GameSettings {
+  botDifficulty: BotDifficulty | 'auto';
+  superpowers: boolean;
   liveries: Record<number, number>;
   map: number;
   atmosphere: AtmospherePreset;
@@ -352,6 +355,10 @@ export interface PilotLog {
   totalGroundKills: number;
   totalSorties: number;
   campaignProgress: Record<number, LevelRecord>;
+  poweredTrials?: {
+    bestTimeTrials: Partial<Record<TrialCourse,number>>;
+    bestSplits?: Partial<Record<TrialCourse,number[]>>;
+  };
   bestSplits?: Partial<Record<TrialCourse, number[]>>;
   bestTimeTrials: {
     skyline?: number;

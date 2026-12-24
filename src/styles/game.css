@@ -1157,9 +1157,9 @@ kbd {
 .art-4:before {background:var(--alpine-image) 67% 100% / auto 145%;}
 .art-5:before {
   background:
-    radial-gradient(ellipse 14% 23% at 51% 40%,#04406344 76%,#d6ffff 80%,#33deff 92%,#24ddff77 104%,transparent 145%),
-    radial-gradient(ellipse 10% 18% at 23% 43%,transparent 79%,#efcdff 83%,#b765ff 94%,#b855ff77 101%,transparent 145%),
-    radial-gradient(ellipse 10% 18% at 79% 43%,transparent 79%,#ffedbe 83%,#ffbf36 94%,#ffae4177 101%,transparent 145%),
+    radial-gradient(ellipse 14% 22% at 51% 30%,#04406344 76%,#d6ffff 80%,#33deff 92%,#24ddff77 104%,transparent 145%),
+    radial-gradient(ellipse 8% 13% at 18% 51%,transparent 79%,#efcdff 83%,#b765ff 94%,#b855ff77 101%,transparent 145%),
+    radial-gradient(ellipse 9% 16% at 81% 46%,transparent 79%,#ffedbe 83%,#ffbf36 94%,#ffae4177 101%,transparent 145%),
     linear-gradient(145deg,#0c1a45bb,#06283644), var(--alpine-image) center / cover;
 }
 .mode:after {background:linear-gradient(transparent 32%,#0310204a 50%,#030e1ff5);}
@@ -1466,4 +1466,82 @@ kbd {
   .modal-panel:has(.start-dogfight) .segmented button {padding:7px 10px;font-size:12px;}
   .modal-panel:has(.start-dogfight) .eyebrow {font-size:10px;}
   .modal-panel .start-dogfight {position:sticky;bottom:0;padding:9px 18px;margin-top:7px;box-shadow:0 0 10px #001223aa;}
+}
+
+/* Keep preflight choices in the same row as the map on short landscape screens. */
+.flight-options, .bot-choice, .mode-heading .power-choice {
+  display:flex;align-items:center;gap:10px;white-space:nowrap;
+}
+.flight-options {gap:8px;}
+.bot-choice, .mode-heading .power-choice {
+  position:relative;
+  color:#fff;
+  border:1px solid #afcef753;
+  border-radius:4px;
+  background:#081a31d9;
+  font:700 clamp(11px,.84vw,15px) Archivo,sans-serif;
+  text-transform:uppercase;
+  letter-spacing:.055em;
+  min-height:38px;
+}
+.bot-choice {padding-left:13px;gap:8px;}
+.bot-choice > span {color:#bdd0e5;}
+.bot-choice select {
+  appearance:none;
+  font:inherit;
+  letter-spacing:inherit;
+  text-transform:inherit;
+  border:none;color:white;
+  background:transparent;
+  text-align:right;
+  padding:0 28px 0 0;
+  height:36px;
+  width:7.7em;
+  cursor:pointer;
+}
+.bot-choice option {color:#fff;background:#0a1c30;}
+.bot-choice svg {position:absolute;right:7px;rotate:90deg;pointer-events:none;color:var(--orange);}
+.bot-choice:focus-within, .bot-choice:hover, .power-choice:enabled:hover {border-color:var(--orange);}
+.bot-choice select:focus-visible {outline:0;}
+.mode-heading .power-choice {padding:0 13px;}
+.mode-heading .power-choice[aria-checked=true] {background:#062735e8;border-color:#42e6ff9c;color:#c7faff;}
+.mode-heading .power-track {
+  display:inline-block;position:relative;opacity:1;
+  width:31px;height:17px;border-radius:12px;background:#516780;
+}
+.power-track:after {
+  content:"";position:absolute;top:3px;left:3px;width:11px;height:11px;
+  border-radius:50%;background:white;
+}
+.power-choice[aria-checked=true] .power-track {background:#42e6ff;}
+.power-choice[aria-checked=true] .power-track:after {transform:translateX(14px);background:#00202b;}
+.mode-heading .power-choice:disabled {cursor:default;opacity:1;}
+.power-choice b {color:#42e6ff;font-size:.85em;}
+.trial-power-note {font-size:14px;color:var(--teal);}
+@media (prefers-reduced-motion:no-preference) {
+  .power-track:after {transition:transform .18s ease;}
+}
+@media (max-height:560px), (max-width:940px) {
+  .mode-heading {gap:10px;}
+  .flight-options {gap:6px;}
+  .mode-heading .power-choice,.bot-choice {font-size:10px;min-height:32px;gap:6px;padding:0 9px;}
+  .bot-choice {padding-right:0;}
+  .bot-choice select {height:30px;width:7.5em;padding-right:24px;}
+  .bot-choice svg {right:5px;}
+  .mode-heading .deck-map {gap:5px;font-size:10px;}
+}
+@media (max-width:750px) {
+  .mode-heading > strong {display:none;}
+  .mode-heading > i {order:1;}
+  .mode-heading .deck-map {order:2;}
+}
+@media (max-width:600px) {
+  .mode-heading {gap:5px;}
+  .mode-heading .deck-map span, .mode-heading .deck-map svg:first-child {display:none;}
+  .mode-heading .deck-map {font-size:9px;}
+  .flight-options {gap:4px;}
+  .bot-choice, .mode-heading .power-choice {font-size:9px;}
+}
+@media (max-width:490px) {
+  .mode-heading {flex-wrap:wrap;}
 }

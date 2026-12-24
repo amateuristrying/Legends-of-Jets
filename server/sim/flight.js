@@ -1,3 +1,4 @@
+import { tickPowers } from '../../shared/power-rules.js';
 import { add, clamp, forward, mix, planes, respawnPosition, scale, solidAt } from './world.js';
 
 export const SIM_STEP = 1 / 120;
@@ -24,6 +25,7 @@ export function newFlight(type, position = [0, 260, -680]) {
     stalling: false,
     gLoad: 1,
     death: 0,
+    powers: undefined,
     recovered: false,
     hull: plane.hull,
     maxHull: plane.hull,
@@ -43,6 +45,7 @@ export function stepFlight(flight, input, map, dt, flightModel = 'arcade') {
     return;
   }
 
+  tickPowers(flight, dt);
   const plane = planes[flight.type] ?? planes[0];
   const turnIn = clamp(input.turn ?? 0, -1, 1);
   const pitchIn = clamp(input.pitch ?? 0, -1, 1);
@@ -53,20 +56,21 @@ export function stepFlight(flight, input, map, dt, flightModel = 'arcade') {
   } else {
     flight.flameout = false;
   }
-  const boostWanted = !flight.flameout && Boolean(input.boost) && !brakeIn;
+  const turbo = !!flight.powers?.turbo && !flight.flameout && !brakeIn;
+  const boostWanted = !flight.flameout && (turbo || Boolean(input.boost)) && !brakeIn;
 
   flight.boost = approach(flight.boost, Number(boostWanted), 4.7, dt);
 
   if (flightModel === 'sim-lite') {
     const throttleTarget = flight.flameout
       ? plane.speed * (brakeIn ? 0.22 : 0.34)
-      : plane.speed * (brakeIn ? 0.56 : 1 + flight.boost * 0.85);
+      : plane.speed * (turbo ? 2.52 : brakeIn ? 0.56 : 1 + flight.boost * 0.85);
     const gravityAccel = -Math.sin(flight.pitch) * 62;
     const turnDrag = Math.abs(flight.bank) * 18;
     const desiredSpeed = clamp(
       throttleTarget,
       plane.speed * (flight.flameout ? 0.22 : 0.44),
-      plane.speed * 2.15
+      plane.speed * (turbo ? 2.52 : 2.15)
     );
     flight.speed =
       approach(flight.speed, desiredSpeed, flight.flameout ? 0.75 : 1.85, dt) +
@@ -74,7 +78,7 @@ export function stepFlight(flight, input, map, dt, flightModel = 'arcade') {
     flight.speed = clamp(
       flight.speed,
       plane.speed * (flight.flameout ? 0.22 : 0.36),
-      plane.speed * 2.25
+      plane.speed * (turbo ? 2.66 : 2.25)
     );
 
     const stallThreshold = plane.speed * 0.52;
@@ -104,7 +108,7 @@ export function stepFlight(flight, input, map, dt, flightModel = 'arcade') {
     flight.gLoad = 1 + Math.abs(flight.bank) * 3.5;
     flight.speed = approach(
       flight.speed,
-      plane.speed * (brakeIn && !boostWanted ? 0.63 : 1 + flight.boost * 0.8),
+      plane.speed * (turbo ? 2.52 : brakeIn && !boostWanted ? 0.63 : 1 + flight.boost * 0.8),
       3.4,
       dt
     );
@@ -150,6 +154,12 @@ export function stepFlight(flight, input, map, dt, flightModel = 'arcade') {
   flight.pos[1] = Math.min(920, flight.pos[1]);
 
   if (solidAt(flight.pos[0], flight.pos[1], flight.pos[2], map, 4)) {
+    if (flight.powers?.shield) {
+      flight.pos = respawnPosition(flight.pos, map);
+      flight.pitch = 0.45;
+      flight.bank *= 0.4;
+      return;
+    }
     flight.hull = 0;
     flight.death = 1.45;
   }

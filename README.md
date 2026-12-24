@@ -14,6 +14,9 @@ These previews use the game’s aircraft and terrain rendered offscreen with the
 
 Drag the aircraft to inspect it. Use the arrows to cycle through your unlocked fleet. Each plane remembers its own livery. The hangar and flight renderer share the same WebGL2 aircraft geometry, including reflective glass, wing panels and animated exhaust.
 
+- Choose **Bots** in the hangar for modes with opponents. **Auto** keeps the normal difficulty progression. **Easy**, **Medium**, **Hard** and **Legend** set a fixed level across waves and retries.
+- Turn **Superpowers** on for Campaign, Skirmish, Time Trials, Survival or Free Flight. The hangar remembers both settings. The three-wave Superpowers mode always has hoops, even if the switch is off elsewhere.
+- Crew hosts can choose powers and bot difficulty when creating a match. Everyone plays by the host’s rules. Hoops are spread at least 480 m apart and recharge independently for each pilot. Powered Time Trials have separate records and splits.
 - Select a mode and choose **Play**. The campaign opens at your first unfinished mission.
 - For a first flight, try **Time Trials → Skyline Sprint**. Fly through ten gold gates above Ember Canyon. White gates show upcoming turns. Each split compares against the corresponding checkpoint in your fastest completed run.
 - On phones, turn to landscape and tap the fullscreen icon in the hangar or flight HUD. If the browser blocks fullscreen, try adding the game to your home screen. Returning to portrait pauses solo play. Online Crew matches keep running.

@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { DIFFICULTY_LABELS } from '../../shared/combat-rules.js';
-import type { PilotLog } from '../engine/types';
+import type { GameSettings, PilotLog } from '../engine/types';
 import { CAMPAIGN_LEVELS } from '../engine/campaign';
 import { maps } from '../engine/world';
 
 interface Props {
   pilotLog: PilotLog;
+  settings: Pick<GameSettings, 'botDifficulty' | 'superpowers'>;
   onLaunchLevel: (levelId: number) => void;
   onClose: () => void;
 }
@@ -18,7 +19,7 @@ const ACTS = [
   { id: 5, label: 'Act V · Legends of the Sky' },
 ] as const;
 
-export const CampaignModal: React.FC<Props> = ({ pilotLog, onLaunchLevel, onClose }) => {
+export const CampaignModal: React.FC<Props> = ({ pilotLog, settings, onLaunchLevel, onClose }) => {
   const next = CAMPAIGN_LEVELS.find(level => !pilotLog.campaignProgress[level.id]?.completed) ?? CAMPAIGN_LEVELS[0];
   const [act, setAct] = useState(next.act);
   const actLevels = CAMPAIGN_LEVELS.filter((l) => l.act === act);
@@ -86,7 +87,8 @@ export const CampaignModal: React.FC<Props> = ({ pilotLog, onLaunchLevel, onClos
               </span>
               <span>
                 {maps[selected.map].name.toUpperCase()} / {selected.atmosphere.toUpperCase()} ·{' '}
-                {DIFFICULTY_LABELS[selected.difficulty].toUpperCase()}
+                {DIFFICULTY_LABELS[settings.botDifficulty === 'auto' ? selected.difficulty : settings.botDifficulty].toUpperCase()}
+                {settings.superpowers && ' · SUPERPOWERS ON'}
               </span>
             </div>
             <h3 style={{ margin: '4px 0 8px' }}>{selected.title}</h3>

@@ -62,6 +62,17 @@ export const PilotLogModal: React.FC<Props> = ({ pilotLog, onClose }) => {
           </div>
         </div>
 
+        {pilotLog.poweredTrials && (
+          <div className="kpi-card">
+            <small>TIME TRIALS · SUPERPOWERS ON</small>
+            <strong style={{fontSize:18}}>
+              {Object.entries(pilotLog.poweredTrials.bestTimeTrials).map(([course,time]) =>
+                course[0].toUpperCase() + course.slice(1) + ' ' + time.toFixed(2) + 's'
+              ).join(' · ')}
+            </strong>
+          </div>
+        )}
+
         <h3>Airframe Clearances</h3>
         <ul className="crew-list">
           {planes.map((p) => {

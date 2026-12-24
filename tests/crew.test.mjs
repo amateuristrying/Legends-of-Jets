@@ -209,3 +209,81 @@ test('authoritative Crew bots carry difficulty-tier hulls and players rearm at a
     assert.match(state.message, /REARM CHECKPOINT/);
   }
 });
+
+function approachPower(pilot, power) {
+  const gate = pilot.powerGates.find(g => g.power === power);
+  const [x, y, z] = gate.pos;
+  pilot.flight.yaw = gate.yaw;
+  pilot.flight.pos = [x - Math.sin(gate.yaw), y, z - Math.cos(gate.yaw)];
+  pilot.spawnShield = 0;
+  return gate;
+}
+
+test('Crew powers are opt-in match rules and cannot be enabled through flight input', () => {
+  assert.equal(validateRules({ ...config, superpowers: 'true' }), null);
+  assert.equal(validateRules({ ...config, superpowers: true }).superpowers, true);
+  const match = init();
+  setMatchInput(match, 'blue', { superpowers: true, powers: { turbo: 7 } }, 1, 1);
+  tickMatch(match, 25);
+  assert.equal(match.pilots[0].powerGates, undefined);
+  assert.equal(match.pilots[0].flight.powers, undefined);
+});
+
+test('Crew pilots share scattered hoops but collect and recharge them independently', () => {
+  for (const map of [0, 1]) {
+    const match = init({ superpowers: true, map });
+    const [pilot, other] = match.pilots;
+    assert.deepEqual(pilot.powerGates, other.powerGates);
+    assert.equal(pilot.powerGates.length, 12);
+    for (const [i, a] of pilot.powerGates.entries()) {
+      for (const b of pilot.powerGates.slice(i + 1)) {
+        assert.ok(Math.hypot(a.pos[0] - b.pos[0], a.pos[2] - b.pos[2]) >= 480);
+      }
+    }
+    approachPower(pilot, 'turbo');
+    tickMatch(match, 25);
+    const [a, b] = snapshot(match, 25).pilots;
+    assert.equal(a.flight.powers.turbo, 7);
+    assert.equal(a.pickup.power, 'turbo');
+    assert.equal(a.powerReadyAt[0], 14 + STEP);
+    assert.equal(b.powerReadyAt[0], 0);
+    assert.equal(b.pickup, undefined);
+    approachPower(other, 'turbo');
+    approachPower(pilot, 'turbo');
+    tickMatch(match, 50);
+    assert.equal(other.flight.powers.turbo, 7);
+    assert.equal(pilot.flight.powers.turbo, 7 - STEP);
+    const speed = pilot.flight.speed;
+    for (let frame = 3; frame <= 40; frame++) tickMatch(match, frame * 25);
+    assert.ok(pilot.flight.speed > speed);
+  }
+});
+
+test('Crew shield absorbs a shot on the pickup tick', () => {
+  const match = init({ superpowers: true });
+  const [pilot, owner] = match.pilots;
+  const gate = approachPower(pilot, 'shield');
+  const hull = pilot.flight.hull;
+  match.shots.push({ kind: 'tracer', owner, pos: [...gate.pos], velocity: [0, 0, 1], life: 2 });
+  tickMatch(match, 25);
+  assert.equal(pilot.flight.powers.shield, 7);
+  assert.equal(pilot.flight.hull, hull);
+  assert.equal(match.shots.length, 0);
+  assert.equal(owner.hits, 0);
+});
+
+test('Crew invisibility clears existing locks and incoming missile guidance', () => {
+  const match = init({ superpowers: true });
+  const [pilot, owner] = match.pilots;
+  const { pos: [x, y, z] } = approachPower(pilot, 'cloak');
+  owner.armory.target = pilot.flight;
+  owner.armory.lockProgress = 1;
+  const shot = { kind: 'missile', owner, pos: [x, y, z - 150], velocity: [0, 0, 350], target: pilot.flight, life: 2 };
+  match.shots.push(shot);
+  tickMatch(match, 25);
+  assert.equal(pilot.flight.powers.cloak, 7);
+  assert.equal(shot.target, null);
+  assert.equal(shot.decoyed, true);
+  assert.equal(owner.armory.target, null);
+  assert.equal(owner.armory.lockProgress, 0);
+});

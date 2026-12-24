@@ -81,3 +81,11 @@ describe('Crew local prediction', () => {
     expect(prediction.step(underground, neutral, 0, 1)).toBe(underground);
   });
 });
+
+it('predicts power timers without changing the authoritative snapshot', () => {
+  const authority = newFlight(0, [0, 750, 0]);
+  authority.powers = { turbo: 7, cloak: 0, shield: 0 };
+  const next = new CrewPrediction().step(authority, neutral, 0, 1);
+  expect(next.powers?.turbo).toBeLessThan(7);
+  expect(authority.powers.turbo).toBe(7);
+});
