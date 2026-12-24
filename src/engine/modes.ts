@@ -721,7 +721,7 @@ export function stepMission(
     mission.arms.overheated = false;
     mission.refuelCooldown = 4.0;
     rearmed = true;
-    tell(mission, 'VOLCANO CORE DEPOT • Fuel 100%, Hull repaired & Weapons rearmed!');
+    tell(mission, map === 2 ? 'ALDER RIVER DEPOT • Refueled, repaired and rearmed' : 'VOLCANO CORE DEPOT • Fuel 100%, Hull repaired & Weapons rearmed!');
   }
 
   if (flight.death <= 0 && !flight.recovered && mission.phase !== 'complete' && mission.phase !== 'failed' &&

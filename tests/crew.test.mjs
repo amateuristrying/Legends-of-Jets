@@ -287,3 +287,24 @@ test('Crew invisibility clears existing locks and incoming missile guidance', ()
   assert.equal(owner.armory.target, null);
   assert.equal(owner.armory.lockProgress, 0);
 });
+
+test('Crew accepts the forest on both teams, exposes the host map and honors the bridge clearance', () => {
+  const rules = validateRules({ ...config, map: 2, superpowers: true });
+  assert.equal(rules.map, 2);
+  assert.equal(validateRules({ ...config, map: 3 }), null);
+  for (const mode of ['duel', 'bots']) {
+    const match = init({ ...rules, mode });
+    assert.equal(snapshot(match, 0).rules.map, 2);
+    const [under, deck] = match.pilots;
+    for (const pilot of match.pilots) {
+      assert.ok(pilot.powerGates.length);
+      assert.equal(pilot.flight.death, 0);
+    }
+    under.flight.pos = [-240, 85, -365];
+    deck.flight.pos = [-240, 156, -365];
+    under.flight.yaw = deck.flight.yaw = 0;
+    tickMatch(match, 25);
+    assert.equal(under.flight.death, 0);
+    assert.equal(deck.deaths, 1);
+  }
+});

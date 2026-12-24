@@ -1,29 +1,13 @@
-import type { MapSpec, PlaneSpec, TrailSample, Vec3 } from './types';
+import { maps, structureTop } from '../../shared/regions.js';
+import { mountain } from '../../shared/terrain.js';
+export { maps };
+import type { PlaneSpec, TrailSample, Vec3 } from './types';
 
 export const clamp = (value: number, low: number, high: number): number =>
   Math.max(low, Math.min(high, value));
 
 export const mix = (from: number, to: number, amount: number): number =>
   from + (to - from) * amount;
-
-export const maps: MapSpec[] = [
-  {
-    id: 0,
-    name: 'Ember Canyon',
-    region: 'THE RED FRONTIER',
-    landmarkName: 'Ashmouth Caldera',
-    description:
-      'Jagged sandstone canyons and Ashmouth Caldera. Four volcanic tunnels cut through its glowing rim.',
-  },
-  {
-    id: 1,
-    name: 'Frostline Reach',
-    region: 'THE NORTHERN FRONT',
-    landmarkName: 'Glacier Vault',
-    description:
-      'Broken glacier shelves, snow peaks, and the dormant Glacier Vault caldera carved through cooled obsidian and arctic ice.',
-  },
-];
 
 export const planes: PlaneSpec[] = [
   {
@@ -255,6 +239,7 @@ export const GLACIER_VAULT = { x: 0, z: 0, radius: 330, tunnelAltitude: 124 };
 export const CENTRAL_REFUEL_RADIUS = 54;
 
 export function centralRefuelPosition(map: number): Vec3 {
+  if (map === 2) return [0, 94, 0];
   const landmark = map === 1 ? GLACIER_VAULT : VOLCANO;
   return [landmark.x, landmark.tunnelAltitude, landmark.z];
 }
@@ -294,157 +279,23 @@ interface LandmarkCarve {
 const CHUNK_CELLS = 16;
 const CHUNK_SIZE = CHUNK_CELLS * TERRAIN_GRID;
 const MAX_CACHED_CHUNKS = 6000;
-const chunkCaches: Array<Map<string, Uint8Array>> = [new Map(), new Map()];
-const deformCaches: Array<Map<string, Float32Array>> = [new Map(), new Map()];
-const scorchCaches: Array<Map<string, Uint8Array>> = [new Map(), new Map()];
+const chunkCaches: Array<Map<string, Uint8Array>> = maps.map(() => new Map());
+const deformCaches: Array<Map<string, Float32Array>> = maps.map(() => new Map());
+const scorchCaches: Array<Map<string, Uint8Array>> = maps.map(() => new Map());
 const tiles: Array<Uint8Array | undefined> = [];
-const terrainRevisions = [0, 0];
-const terrainFullDirty = [false, false];
-const dirtyTerrainBounds: Array<DirtyBounds | null> = [null, null];
+const terrainRevisions = maps.map(() => 0);
+const terrainFullDirty = maps.map(() => false);
+const dirtyTerrainBounds: Array<DirtyBounds | null> = maps.map(() => null);
 
-const landmarkCarves: Array<LandmarkCarve[]> = [[], []];
-const landmarkRevisions = [0, 0];
-const landmarkFullDirty = [false, false];
-const dirtyLandmarkBoxes: Array<DirtyLandmarkBox[]> = [[], []];
+const landmarkCarves: Array<LandmarkCarve[]> = maps.map(() => []);
+const landmarkRevisions = maps.map(() => 0);
+const landmarkFullDirty = maps.map(() => false);
+const dirtyLandmarkBoxes: Array<DirtyLandmarkBox[]> = maps.map(() => []);
 
 const smooth = (t: number): number => t * t * (3 - 2 * t);
-const fade = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
-
-// Aperiodic 2D integer-lattice hash (never wraps via period bitmask)
-function hash2D(ix: number, iz: number, seed: number): number {
-  let h =
-    Math.imul(ix | 0, 374761393) +
-    Math.imul(iz | 0, 668265263) +
-    Math.imul(seed | 0, 1442695041);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
-}
-
-// Continuous aperiodic 2D value noise
-function noise2D(x: number, z: number, seed: number): number {
-  const ix = Math.floor(x);
-  const iz = Math.floor(z);
-  const sx = fade(x - ix);
-  const sz = fade(z - iz);
-  const a = hash2D(ix, iz, seed);
-  const b = hash2D(ix + 1, iz, seed);
-  const c = hash2D(ix, iz + 1, seed);
-  const d = hash2D(ix + 1, iz + 1, seed);
-  return mix(mix(a, b, sx), mix(c, d, sx), sz);
-}
-
-// Rotated-octave aperiodic fBm to eliminate grid-aligned artifacts and repetition
-function fbm2D(
-  x: number,
-  z: number,
-  octaves: number,
-  lacunarity: number,
-  gain: number,
-  seed: number
-): number {
-  let sum = 0;
-  let amp = 1;
-  let normFactor = 0;
-  let px = x;
-  let pz = z;
-  for (let i = 0; i < octaves; i++) {
-    sum += amp * noise2D(px, pz, seed + i * 131);
-    normFactor += amp;
-    const rx = (px * 0.8 + pz * 0.6) * lacunarity + 17.31;
-    const rz = (-px * 0.6 + pz * 0.8) * lacunarity + 29.17;
-    px = rx;
-    pz = rz;
-    amp *= gain;
-  }
-  return sum / normFactor;
-}
-
-function ridged2D(x: number, z: number, octaves: number, seed: number): number {
-  let sum = 0;
-  let amp = 1;
-  let normFactor = 0;
-  let px = x;
-  let pz = z;
-  for (let i = 0; i < octaves; i++) {
-    const n = 1 - Math.abs(2 * noise2D(px, pz, seed + i * 197) - 1);
-    sum += amp * n;
-    normFactor += amp;
-    const rx = (px * 0.8 - pz * 0.6) * 2.07 + 11.43;
-    const rz = (px * 0.6 + pz * 0.8) * 2.07 + 23.89;
-    px = rx;
-    pz = rz;
-    amp *= 0.5;
-  }
-  return sum / normFactor;
-}
-
-function mountain(x: number, z: number, map: number): number {
-  const seed = 97 + map * 1009;
-  const warpX = (fbm2D(x * 0.00034, z * 0.00034, 3, 2.04, 0.5, seed + 47) - 0.5) * 640;
-  const warpZ = (fbm2D(x * 0.00034, z * 0.00034, 3, 2.04, 0.5, seed + 91) - 0.5) * 640;
-  const wx = x + warpX;
-  const wz = z + warpZ;
-
-  const ridge = ridged2D(wx * 0.00125, wz * 0.00125, 3, seed + 153);
-  const broad = fbm2D(x * 0.00042, z * 0.00042, 3, 2.02, 0.5, seed + 18);
-  const roughness = fbm2D(wx * 0.0031, wz * 0.0031, 3, 2.1, 0.5, seed + 290);
-  const chains = clamp((broad - 0.21) * 1.65 + 0.18, 0, 1);
-  const peaks =
-    Math.pow(ridge, 3.5) *
-    (118 + 280 * fbm2D(x * 0.00082, z * 0.00082, 2, 2.03, 0.5, seed + 119)) *
-    chains;
-
-  if (map === 0) {
-    // Aperiodic meandering river gorge with varied width + branching canyons + plateaus
-    const riverX = (fbm2D(z * 0.00031, x * 0.00011, 3, 2.03, 0.5, 401) - 0.5) * 1320;
-    const canyonHalfW = 48 + fbm2D(x * 0.00062, z * 0.00062, 2, 2.05, 0.5, 503) * 112;
-    const walls = smooth(clamp((Math.abs(x - riverX) - canyonHalfW - roughness * 24) / 118, 0, 1));
-
-    const branchField = Math.abs(fbm2D(wx * 0.00047, wz * 0.00047, 3, 2.04, 0.5, 607) - 0.5) * 2;
-    const branchWidth = 0.03 + fbm2D(x * 0.0009, z * 0.0009, 2, 2.0, 0.5, 709) * 0.08;
-    const ravine = smooth(clamp((branchField - branchWidth) * 6.5, 0, 1));
-
-    const rawElev = 44 + broad * 82 + peaks + roughness * 54;
-    const plateauStep = 52;
-    const plateauElev = Math.floor(rawElev / plateauStep) * plateauStep + 18;
-    const plateauMask =
-      smooth(clamp((fbm2D(x * 0.00054, z * 0.00054, 2, 2.0, 0.5, 811) - 0.36) * 3.4, 0, 1)) * 0.52;
-    const sculpted = mix(rawElev, plateauElev, plateauMask);
-
-    const ground = 8 + walls * sculpted * mix(0.24, 1, ravine);
-    const distance = Math.hypot(x - VOLCANO.x, z - VOLCANO.z);
-    const crossAxis = Math.min(Math.abs(x - VOLCANO.x), Math.abs(z - VOLCANO.z));
-    const approach =
-      (1 - smooth(clamp((crossAxis - 44) / 72, 0, 1))) *
-      (1 - smooth(clamp((distance - 470) / 110, 0, 1)));
-    const surroundings = smooth(clamp((distance - 280) / 160, 0, 1));
-    return mix(30, ground, surroundings * (1 - approach));
-  }
-
-  // Frostline Reach: elevation-driven arctic ocean channels, glacier shelves, plateaus, and alpine peaks
-  const coast = clamp(
-    (broad + 0.24 * (fbm2D(wx * 0.00092, wz * 0.00092, 2, 2.02, 0.5, seed + 76) - 0.5) - 0.37) * 5.3,
-    0,
-    1
-  );
-  const shelfRaw = 24 + peaks * 1.18 + ridge * 46 + roughness * 84;
-  const icePlateau = Math.floor(shelfRaw / 58) * 58 + 24;
-  const shelfMask =
-    smooth(clamp((fbm2D(x * 0.00058, z * 0.00058, 2, 2.0, 0.5, seed + 412) - 0.4) * 3.2, 0, 1)) * 0.42;
-  const baseIce = coast * mix(shelfRaw, icePlateau, shelfMask);
-
-  // Clear smooth approaches around Glacier Vault dormant volcano at [0, 0]
-  const gDist = Math.hypot(x - GLACIER_VAULT.x, z - GLACIER_VAULT.z);
-  const gCross = Math.min(Math.abs(x - GLACIER_VAULT.x), Math.abs(z - GLACIER_VAULT.z));
-  const gApproach =
-    (1 - smooth(clamp((gCross - 46) / 72, 0, 1))) *
-    (1 - smooth(clamp((gDist - 450) / 105, 0, 1)));
-  const gSurround = smooth(clamp((gDist - 265) / 150, 0, 1));
-  return mix(24, baseIce, gSurround * (1 - gApproach));
-}
 
 function mapIndex(map: number): number {
-  return map === 1 ? 1 : 0;
+  return maps[map] ? map : 0;
 }
 
 function getTerrainChunk(map: number, cx: number, cz: number): Uint8Array {
@@ -637,7 +488,7 @@ export function applyTerrainImpact(
 }
 
 export function resetTerrainDamage(map?: number): void {
-  const targets = map === undefined ? [0, 1] : [mapIndex(map)];
+  const targets = map === undefined ? maps.map(m => m.id) : [mapIndex(map)];
   for (const m of targets) {
     deformCaches[m].clear();
     scorchCaches[m].clear();
@@ -946,7 +797,7 @@ export function carveLandmark(
   scorch = 0.85,
   map = 0
 ): boolean {
-  if (radius <= 0) return false;
+  if (radius <= 0 || map === 2) return false;
   const m = mapIndex(map);
   const lm = m === 1 ? GLACIER_VAULT : VOLCANO;
   const lx = x - lm.x;
@@ -1040,7 +891,7 @@ export function landmarkDensityAt(x: number, y: number, z: number, map: number, 
 }
 
 export function height(x: number, z: number, map = 0): number {
-  const ground = terrainHeight(x, z, map);
+  const ground = Math.max(terrainHeight(x, z, map), structureTop(x, z, map));
   if (map === 0 && Math.abs(x - VOLCANO.x) < 380 && Math.abs(z - VOLCANO.z) < 380) {
     const radius = volcanoRadius(x - VOLCANO.x, z - VOLCANO.z);
     return radius < 362 ? Math.max(ground, volcanoTop(radius)) : ground;
@@ -1054,7 +905,7 @@ export function height(x: number, z: number, map = 0): number {
 
 export function solidAt(x: number, y: number, z: number, map: number, clearance = 0): boolean {
   if (y <= terrainHeight(x, z, map) + clearance) return true;
-  return landmarkDensityAt(x, y, z, map, clearance) >= 0;
+  return structureTop(x, z, map, y, clearance) > 0 || landmarkDensityAt(x, y, z, map, clearance) >= 0;
 }
 
 export function respawnPosition(position: Vec3, map: number): Vec3 {

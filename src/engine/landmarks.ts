@@ -285,6 +285,7 @@ function buildAllChunks(map: number): LandmarkChunkCache {
 }
 
 export function getLandmarkChunks(map: number): LandmarkChunk[] {
+  if (map === 2) return [];
   const m = map === 1 ? 1 : 0;
   let cache = chunkCaches[m];
   const rev = getLandmarkRevision(m);

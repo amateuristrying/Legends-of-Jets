@@ -244,7 +244,7 @@ export interface MissionState {
   trialBest?: number;
   trialBestSplits?: number[];
   flightRegion?: number;
-  tunnelStart?: 'glacier' | 'caldera';
+  routeStart?: 'glacier' | 'caldera' | 'river';
   phase:
     | 'ambush'
     | 'combat'

@@ -44,7 +44,7 @@ export function validateRules(raw) {
   if (!raw || ![2, 4].includes(raw.seats) || ![180, 300].includes(raw.seconds) ||
       !['duel', 'bots'].includes(raw.mode) || typeof raw.difficulty !== 'string' || !Object.hasOwn(DIFFICULTY,raw.difficulty) ||
       (raw.superpowers !== undefined && typeof raw.superpowers !== 'boolean') ||
-      ![0, 1].includes(raw.map) || typeof raw.night !== 'boolean') return null;
+      ![0, 1, 2].includes(raw.map) || typeof raw.night !== 'boolean') return null;
   const { seats, seconds, mode, difficulty, map, night } = raw;
   const rules = { seats, seconds, mode, difficulty, map, night };
   if (raw.superpowers !== undefined) rules.superpowers = raw.superpowers;

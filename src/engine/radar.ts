@@ -1,3 +1,4 @@
+import { sites } from '../../shared/regions.js';
 import { POWERS } from './powers';
 import { cannonLead } from '../../shared/combat-rules.js';
 import type { FlightState, MissionState, Vec3 } from './types';
@@ -68,7 +69,7 @@ export class Radar {
         const dilate =
           map === 0
             ? Math.hypot(worldX - VOLCANO.x, worldZ - VOLCANO.z) < 365
-            : Math.hypot(worldX - GLACIER_VAULT.x, worldZ - GLACIER_VAULT.z) < 335;
+            : ice && Math.hypot(worldX - GLACIER_VAULT.x, worldZ - GLACIER_VAULT.z) < 335;
         const idx = (row * n + col) * 4;
         let r = 0;
         let g = 0;
@@ -87,6 +88,10 @@ export class Radar {
             g = 37 + level;
             b = 29 + level;
           }
+        } else if (map === 2) {
+          r = 18 + level;
+          g = 63 + level;
+          b = 46 + level;
         } else if (ice) {
           r = 25 + level;
           g = 51 + level;
@@ -171,7 +176,7 @@ export class Radar {
     // Landmark ring & 4 tunnel mouths (Ashmouth on Map 0, Glacier Vault on Map 1)
     const lm = map === 0 ? VOLCANO : GLACIER_VAULT;
     const [lmX, lmY, lmOff] = screen([lm.x, 0, lm.z]);
-    if (!lmOff) {
+    if (map !== 2 && !lmOff) {
       ctx.strokeStyle = map === 0 ? '#e4a280ab' : '#7ae8ffbb';
       ctx.beginPath();
       ctx.arc(lmX, lmY, Math.max(3, lm.radius * pixelsPerUnit), 0, Math.PI * 2);
@@ -183,7 +188,27 @@ export class Radar {
       }
     }
 
-    // Central Volcano Refuel & Rearm Station diamond icon
+    // Reference points use the same numbers as the hangar's relief charts.
+    ctx.save();
+    ctx.textAlign='center';
+    ctx.font='bold 9px monospace';
+    sites[map].forEach((site,index)=>{
+      const [px,py,off]=screen([site.x,0,site.z]);
+      if (off || Math.hypot(px-center,py-center)<12) return;
+      if(site.kind==='bridge') {
+        const half=site.span*pixelsPerUnit*.5;
+        ctx.fillStyle='#eac5a2bc';
+        ctx.fillRect(px-half,py-1,2*half,2);
+      }
+      const x=site.x===0 ? px+12 : px;
+      ctx.fillStyle='#0c1827';
+      ctx.fillRect(x-5,py-5,10,10);
+      ctx.fillStyle='#ffd4a6';
+      ctx.fillText(String(index+1),x,py+3);
+    });
+    ctx.restore();
+
+    // Central refuel & rearm station diamond icon
     const refuelPos = centralRefuelPosition(map);
     const [rfX, rfY] = screen(refuelPos);
     ctx.save();
@@ -398,6 +423,38 @@ export function drawCombatHud(
   if (flight.death > 0) return;
   const aim = project(add(flight.pos, scale(forward(flight.yaw, flight.pitch), 750)), camera, width, height);
   ctx.save();
+
+  // Keep exploration labels out of combat, and away from the player's aim.
+  if (mission.mode === 'endless' && !flight.lowFuel) {
+    ctx.save();
+    const compact = width < 850;
+    ctx.font = 'bold ' + (compact ? 10 : 12) + 'px monospace';
+    ctx.textAlign = 'center';
+    const occupied: [number,number][]=[];
+    for(const site of sites[map]) {
+      const world: Vec3 = [site.x,site.y+site.rise+10,site.z];
+      const distance = dist3(world, flight.pos);
+      if(distance>1800 || distance<95)continue;
+      const point=project(world,camera,width,height);
+      if(!point)continue;
+      const [x,y]=point;
+      if(x<75 || x>width-75 || y<height*.19 || y>height*.82 ||
+        Math.hypot(x-width*.5,y-height*.5)<height*.10 ||
+        occupied.some(([a,b])=>Math.abs(x-a)<150 && Math.abs(y-b)<36)) continue;
+      const label=site.name.toUpperCase();
+      const w=ctx.measureText(label).width+14;
+      ctx.globalAlpha=clamp((1800-distance)/380,0,.92);
+      ctx.fillStyle='#0b1d2cce';
+      ctx.fillRect(x-w/2,y-24,w,17);
+      ctx.fillStyle='#fff5dd';
+      ctx.fillText(label,x,y-12);
+      ctx.fillStyle='#ffbf82';
+      ctx.fillRect(x-1,y-7,2,7);
+      occupied.push(point);
+      if(occupied.length===(compact ? 2 : 3))break;
+    }
+    ctx.restore();
+  }
 
   // Mouse-aim cursor reticle
   if (mouseAimCursor) {

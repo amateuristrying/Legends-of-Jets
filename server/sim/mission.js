@@ -345,7 +345,7 @@ export function stepMission(mission, flight, command, map, dt) {
     flight.hull = flight.maxHull;
     mission.arms = fresh;
     mission.refuelCooldown = 4.0;
-    tell(mission, 'VOLCANO CORE DEPOT • Fuel 100%, Hull repaired & Weapons rearmed!');
+    tell(mission, map === 2 ? 'ALDER RIVER DEPOT • Refueled, repaired and rearmed' : 'VOLCANO CORE DEPOT • Fuel 100%, Hull repaired & Weapons rearmed!');
   }
 
   if (mission.phase === 'ambush') updateAmbush(mission, flight);

@@ -1545,3 +1545,36 @@ kbd {
 @media (max-width:490px) {
   .mode-heading {flex-wrap:wrap;}
 }
+
+.modal-panel:has(.regions) {width:min(1040px,96vw);}
+.cards.regions {grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}
+.regions .card {display:flex;flex-direction:column;padding:15px;gap:9px;min-width:0;}
+.regions .card h3,.regions .card p {margin:0;}
+.regions .card h3 {font-size:clamp(18px,2.15vw,26px);}
+.regions .card small {font-size:10px;letter-spacing:.12em;}
+.region-chart {width:100%;border-radius:5px;border:1px solid #b1d8f426;}
+.chart-index {display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;}
+.chart-index b {color:#ffae76;font-family:monospace;}
+.regions .card p {font-size:13px;line-height:1.45;}
+.modal-panel:has(.regions) .btn-row {flex-wrap:wrap;}
+@media(max-width:760px) {
+  .regions .card {padding:9px;gap:6px;}
+  .chart-index,.regions .card p {font-size:11px;}
+  .regions .card small {font-size:8px;}
+}
+@media(max-width:520px) {.cards.regions {grid-template-columns:1fr;}}
+
+@media(max-height:600px) and (min-width:521px) {
+  .modal-panel:has(.regions) {padding:12px 16px;}
+  .modal-panel:has(.regions) .eyebrow,.regions .card p {display:none;}
+  .modal-panel:has(.regions) h2 {font-size:21px;margin:0 0 5px;}
+  .modal-panel:has(.regions) .row {padding:5px 0;}
+  .cards.regions {margin-top:5px;gap:7px;}
+  .regions .card {padding:7px;gap:5px;}
+  .regions .card h3 {font-size:17px;}
+  .regions .card small {font-size:8px;}
+  .region-chart {height:clamp(75px,25vh,152px);object-fit:contain;background:#0c1925;}
+  .chart-index {font-size:10px;gap:3px 7px;}
+  .modal-panel:has(.regions) .btn-row {margin-top:8px;gap:6px;}
+  .modal-panel:has(.regions) .btn-row button {padding:9px 10px;font-size:11px;}
+}

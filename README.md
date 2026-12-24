@@ -28,9 +28,15 @@ Drag the aircraft to inspect it. Use the arrows to cycle through your unlocked f
 ## Key Features
 
 ### World, Landmarks & Deformable Terrain
-* **Non-Repeating Procedural Worlds**: Continuous aperiodic hash-lattice fBm, domain-warped ridge chains, varied canyons, and sliding-window `gl.CLAMP_TO_EDGE` GPU heightmap streaming across two distinct theatres:
-  * **Ember Canyon (*Ashmouth Caldera*)**: Sandstone canyons surrounding an **active volcano** at `[0, 0]` with molten lava crust, glowing magma veins, rising ember/smoke plumes, and four flyable cardinal tunnels.
-  * **Frostline Reach (*Glacier Vault*)**: Arctic peaks and glacial channels surrounding a **dormant volcano** at `[0, 0]` with cooled obsidian rock, interior frost shelves, a cathedral skylight, and four flyable tunnels.
+Open the region selector above the mode cards. The numbered relief charts match the radar, and Free Flight shows the names of nearby landmarks.
+
+- **Ember Canyon** features Copper Relay, the Echo Array satellite dish and a steel bridge at Red Narrows. Ashmouth Caldera has four volcanic tunnels.
+- **Frostline Reach** features Winterhold Castle above Glacier Vault, Northwatch lighthouse and Polar Station. The open castle courtyard leads into the vault skylight.
+- **Verdant Vale** follows the Alder River past Canopy Labs and two forest relay towers. Choose **Launch Alder River Run** for an 85 m approach under the 1,060 m suspension bridge. Bank right after passing the deck to follow the river.
+- All three regions support Free Flight, Survival, Skirmish, Superpowers and Crew. Campaign missions and Time Trials keep their original locations.
+
+Terrain generation and landmark collision boundaries are shared by the client and Crew server. The browser instances a single pine mesh across the valley and caches a depth map for shadows.
+
 * **Weapon-Scaled Terrain & Landmark Destruction**: Real-time dual-channel `gl.RG8` heightmap & scorch streaming (`gl.texSubImage2D`) synced with CPU collision and minimap elevation tiles:
   * **Cannon**: `6m` micro-impact chips (`2.4m` depth) & scorch marks.
   * **Rockets**: `26m` blast craters (`30m` depth) & volcano wall carving.
@@ -39,7 +45,7 @@ Drag the aircraft to inspect it. Use the arrows to cycle through your unlocked f
 
 ### Flight Physics, Fuel & Combat Systems
 * **Arcade & Sim-Lite Flight Models**: Toggleable handling with dive acceleration, climb speed bleed, high-G energy loss, stall warning/recovery, and full 3D wingtip contrails anchored to each jet's exact wing geometry.
-* **Dynamic Fuel & Central Refuel Depot**: Unified fuel burn scaled by throttle/airspeed, climbing, high-G turns, and afterburner (`~3x` burn), triggering **BINGO FUEL** (`<20%`) alerts and **Engine Flameout** (`0%`). Flying into the central depot at `[0, tunnelAltitude, 0]` inside either volcano restores **100% fuel**, **hull**, and **missiles/rockets/flares**.
+* **Dynamic Fuel & Central Refuel Depot**: Unified fuel burn scaled by throttle/airspeed, climbing, high-G turns, and afterburner (`~3x` burn), triggering **BINGO FUEL** (`<20%`) alerts and **Engine Flameout** (`0%`). Flying into the central depot at `[0, tunnelAltitude, 0]` inside either volcano, or at 94 m over the Alder River at the origin, restores **100% fuel**, **hull**, and **missiles/rockets/flares**.
 * **Diegetic Cockpits, Tactical Radar & Audio**: Per-jet Canvas 2D cockpits with 360° RWR, dynamic gun lead pip, off-screen threat arrows, Boss HP bar, live tactical minimap (`R`), and a Web Audio synthesizer (per-jet turbine profiles, IR lock growl, GPWS pull-up alerts, and toggleable synth soundtrack).
 
 ### 5 Playable Airframes
@@ -54,11 +60,11 @@ Drag the aircraft to inspect it. Use the arrows to cycle through your unlocked f
 
 ### Game Modes
 * **30-Level Campaign (5 Acts)**: *Act I: Dead Air*, *Act II: Northern Crossing*, *Act III: Scorched Horizon*, *Act IV: Arctic Siege*, and *Act V: Legends of the Sky* — spanning 11 mission archetypes including canyon dogfights, Ridge Station defense, tunnel runs, low-ceiling stealth, convoy escort extraction, SEAD ground strikes, relay blitz, survival waves, and 5 distinct Ace Boss encounters (`CINDER-1`, `GLACIER-1`, `PYRE`, `SUBZERO`, `SOVEREIGN`).
-* **Bot Skirmish** supports `1v1`, `1v3`, `2v2`, and `3v3` on both maps in five weather and lighting presets. Choose Easy, Medium, Hard or Legend. Legend pilots lead their shots, pursue your tail and break away from incoming missiles.
+* **Bot Skirmish** supports `1v1`, `1v3`, `2v2`, and `3v3` on all three maps in five weather and lighting presets. Choose Easy, Medium, Hard or Legend. Legend pilots lead their shots, pursue your tail and break away from incoming missiles.
 * **Superpowers** uses the same matchups across three waves. Fly through cyan hoops for Turbo, purple for Invisibility or gold for Immortality. Each lasts seven seconds. Different powers stack and each hoop recharges in 14 seconds. Weapons reload between waves. Invisibility breaks missile guidance and hides you from bots. Immortality absorbs hits and protects against terrain collisions.
 * **Ring Time Trials**: Skyline Sprint and two 8-ring precision circuits through Ashmouth Caldera and Glacier Vault, with personal bests and split times.
 * **Endless Wave Survival**: Escalating hostile waves with mid-air rearm rings and the central volcano depot.
-* **Free Flight (*Endless*)**: Open exploration and practice across both maps.
+* **Free Flight (*Endless*)**: Open exploration and practice across all three maps.
 * **Pilot recovery** shows the ejection, parachute and midair pickup. After a crash in Campaign, Time Trials or Survival, choose Retry or press `Space` to start a fresh run. Free Flight, Skirmish and Superpowers return you to the same sortie with brief spawn protection.
 * **Crew Multiplayer**: Authoritative server simulation (`server/sim/*`) synced across terrain, `[0, 0]` volcano tunnels, all 5 airframes, fuel/refuel, and rockets over WebSockets / Cloudflare Durable Objects.
 

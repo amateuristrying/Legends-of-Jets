@@ -10,7 +10,7 @@ export interface CrewRules {
   seconds: 180 | 300;
   difficulty: BotDifficulty;
   superpowers?: boolean;
-  map: 0 | 1;
+  map: 0 | 1 | 2;
   night: boolean;
 }
 

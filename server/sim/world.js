@@ -1,22 +1,8 @@
+import { maps, structureTop } from '../../shared/regions.js';
+import { mountain } from '../../shared/terrain.js';
+export { maps };
 export const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 export const mix = (from, to, amount) => from + (to - from) * amount;
-
-export const maps = [
-  {
-    id: 0,
-    name: 'Ember Canyon',
-    region: 'THE RED FRONTIER',
-    landmarkName: 'Ashmouth Caldera',
-    description: 'Jagged sandstone canyons and Ashmouth Caldera. Four volcanic tunnels cut through its glowing rim.',
-  },
-  {
-    id: 1,
-    name: 'Frostline Reach',
-    region: 'THE NORTHERN FRONT',
-    landmarkName: 'Glacier Vault',
-    description: 'Broken glacier shelves, snow peaks, and the dormant Glacier Vault caldera carved through cooled obsidian and arctic ice.',
-  },
-];
 
 export const planes = [
   {
@@ -121,6 +107,7 @@ export const GLACIER_VAULT = { x: 0, z: 0, radius: 330, tunnelAltitude: 124 };
 export const CENTRAL_REFUEL_RADIUS = 54;
 
 export function centralRefuelPosition(map = 0) {
+  if (map === 2) return [0, 94, 0];
   const landmark = map === 1 ? GLACIER_VAULT : VOLCANO;
   return [landmark.x, landmark.tunnelAltitude, landmark.z];
 }
@@ -133,134 +120,12 @@ export const TERRAIN_GRID = 8;
 const CHUNK_CELLS = 16;
 const CHUNK_SIZE = CHUNK_CELLS * TERRAIN_GRID;
 const MAX_CACHED_CHUNKS = 6000;
-const chunkCaches = [new Map(), new Map()];
+const chunkCaches = maps.map(() => new Map());
 const tiles = [];
 
-const smooth = t => t * t * (3 - 2 * t);
-const fade = t => t * t * t * (t * (t * 6 - 15) + 10);
-
-function hash2D(ix, iz, seed) {
-  let h =
-    Math.imul(ix | 0, 374761393) +
-    Math.imul(iz | 0, 668265263) +
-    Math.imul(seed | 0, 1442695041);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
-}
-
-function noise2D(x, z, seed) {
-  const ix = Math.floor(x);
-  const iz = Math.floor(z);
-  const sx = fade(x - ix);
-  const sz = fade(z - iz);
-  const a = hash2D(ix, iz, seed);
-  const b = hash2D(ix + 1, iz, seed);
-  const c = hash2D(ix, iz + 1, seed);
-  const d = hash2D(ix + 1, iz + 1, seed);
-  return mix(mix(a, b, sx), mix(c, d, sx), sz);
-}
-
-function fbm2D(x, z, octaves, lacunarity, gain, seed) {
-  let sum = 0;
-  let amp = 1;
-  let normFactor = 0;
-  let px = x;
-  let pz = z;
-  for (let i = 0; i < octaves; i++) {
-    sum += amp * noise2D(px, pz, seed + i * 131);
-    normFactor += amp;
-    const rx = (px * 0.8 + pz * 0.6) * lacunarity + 17.31;
-    const rz = (-px * 0.6 + pz * 0.8) * lacunarity + 29.17;
-    px = rx;
-    pz = rz;
-    amp *= gain;
-  }
-  return sum / normFactor;
-}
-
-function ridged2D(x, z, octaves, seed) {
-  let sum = 0;
-  let amp = 1;
-  let normFactor = 0;
-  let px = x;
-  let pz = z;
-  for (let i = 0; i < octaves; i++) {
-    const n = 1 - Math.abs(2 * noise2D(px, pz, seed + i * 197) - 1);
-    sum += amp * n;
-    normFactor += amp;
-    const rx = (px * 0.8 - pz * 0.6) * 2.07 + 11.43;
-    const rz = (px * 0.6 + pz * 0.8) * 2.07 + 23.89;
-    px = rx;
-    pz = rz;
-    amp *= 0.5;
-  }
-  return sum / normFactor;
-}
-
-function mountain(x, z, map) {
-  const seed = 97 + map * 1009;
-  const warpX = (fbm2D(x * 0.00034, z * 0.00034, 3, 2.04, 0.5, seed + 47) - 0.5) * 640;
-  const warpZ = (fbm2D(x * 0.00034, z * 0.00034, 3, 2.04, 0.5, seed + 91) - 0.5) * 640;
-  const wx = x + warpX;
-  const wz = z + warpZ;
-
-  const ridge = ridged2D(wx * 0.00125, wz * 0.00125, 3, seed + 153);
-  const broad = fbm2D(x * 0.00042, z * 0.00042, 3, 2.02, 0.5, seed + 18);
-  const roughness = fbm2D(wx * 0.0031, wz * 0.0031, 3, 2.1, 0.5, seed + 290);
-  const chains = clamp((broad - 0.21) * 1.65 + 0.18, 0, 1);
-  const peaks =
-    Math.pow(ridge, 3.5) *
-    (118 + 280 * fbm2D(x * 0.00082, z * 0.00082, 2, 2.03, 0.5, seed + 119)) *
-    chains;
-
-  if (map === 0) {
-    const riverX = (fbm2D(z * 0.00031, x * 0.00011, 3, 2.03, 0.5, 401) - 0.5) * 1320;
-    const canyonHalfW = 48 + fbm2D(x * 0.00062, z * 0.00062, 2, 2.05, 0.5, 503) * 112;
-    const walls = smooth(clamp((Math.abs(x - riverX) - canyonHalfW - roughness * 24) / 118, 0, 1));
-
-    const branchField = Math.abs(fbm2D(wx * 0.00047, wz * 0.00047, 3, 2.04, 0.5, 607) - 0.5) * 2;
-    const branchWidth = 0.03 + fbm2D(x * 0.0009, z * 0.0009, 2, 2.0, 0.5, 709) * 0.08;
-    const ravine = smooth(clamp((branchField - branchWidth) * 6.5, 0, 1));
-
-    const rawElev = 44 + broad * 82 + peaks + roughness * 54;
-    const plateauStep = 52;
-    const plateauElev = Math.floor(rawElev / plateauStep) * plateauStep + 18;
-    const plateauMask =
-      smooth(clamp((fbm2D(x * 0.00054, z * 0.00054, 2, 2.0, 0.5, 811) - 0.36) * 3.4, 0, 1)) * 0.52;
-    const sculpted = mix(rawElev, plateauElev, plateauMask);
-
-    const ground = 8 + walls * sculpted * mix(0.24, 1, ravine);
-    const distance = Math.hypot(x - VOLCANO.x, z - VOLCANO.z);
-    const crossAxis = Math.min(Math.abs(x - VOLCANO.x), Math.abs(z - VOLCANO.z));
-    const approach =
-      (1 - smooth(clamp((crossAxis - 44) / 72, 0, 1))) *
-      (1 - smooth(clamp((distance - 470) / 110, 0, 1)));
-    const surroundings = smooth(clamp((distance - 280) / 160, 0, 1));
-    return mix(30, ground, surroundings * (1 - approach));
-  }
-
-  const coast = clamp(
-    (broad + 0.24 * (fbm2D(wx * 0.00092, wz * 0.00092, 2, 2.02, 0.5, seed + 76) - 0.5) - 0.37) * 5.3,
-    0,
-    1
-  );
-  const shelfRaw = 24 + peaks * 1.18 + ridge * 46 + roughness * 84;
-  const icePlateau = Math.floor(shelfRaw / 58) * 58 + 24;
-  const shelfMask =
-    smooth(clamp((fbm2D(x * 0.00058, z * 0.00058, 2, 2.0, 0.5, seed + 412) - 0.4) * 3.2, 0, 1)) * 0.42;
-  const baseIce = coast * mix(shelfRaw, icePlateau, shelfMask);
-
-  const gDist = Math.hypot(x - GLACIER_VAULT.x, z - GLACIER_VAULT.z);
-  const gCross = Math.min(Math.abs(x - GLACIER_VAULT.x), Math.abs(z - GLACIER_VAULT.z));
-  const gApproach =
-    (1 - smooth(clamp((gCross - 46) / 72, 0, 1))) *
-    (1 - smooth(clamp((gDist - 450) / 105, 0, 1)));
-  const gSurround = smooth(clamp((gDist - 265) / 150, 0, 1));
-  return mix(24, baseIce, gSurround * (1 - gApproach));
-}
 
 function mapIndex(map) {
-  return map === 1 ? 1 : 0;
+  return maps[map] ? map : 0;
 }
 
 function getTerrainChunk(map, cx, cz) {
@@ -404,7 +269,7 @@ export function landmarkDensityAt(x, y, z, map, clearance = 0) {
 }
 
 export function height(x, z, map = 0) {
-  const ground = terrainHeight(x, z, map);
+  const ground = Math.max(terrainHeight(x, z, map), structureTop(x, z, map));
   if (map === 0 && Math.abs(x - VOLCANO.x) < 380 && Math.abs(z - VOLCANO.z) < 380) {
     const radius = volcanoRadius(x - VOLCANO.x, z - VOLCANO.z);
     return radius < 362 ? Math.max(ground, volcanoTop(radius)) : ground;
@@ -418,7 +283,7 @@ export function height(x, z, map = 0) {
 
 export function solidAt(x, y, z, map, clearance = 0) {
   if (y <= terrainHeight(x, z, map) + clearance) return true;
-  return landmarkDensityAt(x, y, z, map, clearance) >= 0;
+  return structureTop(x, z, map, y, clearance) > 0 || landmarkDensityAt(x, y, z, map, clearance) >= 0;
 }
 
 export function respawnPosition(position, map) {

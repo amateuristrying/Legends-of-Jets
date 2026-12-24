@@ -3,11 +3,11 @@ import { DIFFICULTY_LABELS } from '../../shared/combat-rules.js';
 import { CrewClient, type CrewLobby, type CrewProfile, type CrewRules } from '../engine/crew';
 import { isPlaneUnlocked } from '../engine/storage';
 import type { GameSettings, PilotLog } from '../engine/types';
-import { planes } from '../engine/world';
+import { maps, planes } from '../engine/world';
 
 interface Props {
   crew: CrewClient;
-  defaults: Pick<GameSettings, 'botDifficulty' | 'superpowers'>;
+  defaults: Pick<GameSettings, 'botDifficulty' | 'superpowers' | 'map'>;
   currentPlane: number;
   pilotLog: PilotLog;
   onChangePlane: (plane: number) => void;
@@ -36,7 +36,7 @@ export const CrewModal: React.FC<Props> = ({
     seconds: 180,
     difficulty: defaults.botDifficulty === 'auto' ? 'veteran' : defaults.botDifficulty,
     superpowers: defaults.superpowers,
-    map: 0,
+    map: defaults.map as CrewRules['map'],
     night: false,
   });
   const [selectedFriends, setSelectedFriends] = useState<string[]>([]);
@@ -126,7 +126,7 @@ export const CrewModal: React.FC<Props> = ({
             <h2>{lobby.rules.mode === 'duel' ? 'Deathmatch' : 'Crew vs Bots'}</h2>
             <p>
               {lobby.rules.seats} Players · {lobby.rules.seconds / 60} min ·{' '}
-              {lobby.rules.map === 0 ? 'Ember Canyon' : 'Frostline Reach'}
+              {maps[lobby.rules.map].name}
               {lobby.rules.superpowers && ' · Superpowers on'}
               {lobby.rules.mode === 'bots' ? ` · ${DIFFICULTY_LABELS[lobby.rules.difficulty]}` : ''}
             </p>
@@ -334,10 +334,9 @@ export const CrewModal: React.FC<Props> = ({
                 Map
                 <select
                   value={rules.map}
-                  onChange={(e) => setRules({ ...rules, map: Number(e.target.value) as 0 | 1 })}
+                  onChange={(e) => setRules({ ...rules, map: Number(e.target.value) as CrewRules['map'] })}
                 >
-                  <option value={0}>Ember Canyon</option>
-                  <option value={1}>Frostline Reach</option>
+                  {maps.map(map => <option key={map.id} value={map.id}>{map.name}</option>)}
                 </select>
               </label>
               {rules.mode === 'bots' && (

@@ -1,3 +1,8 @@
+import { patchSize, terrainPatch } from './terrain-mesh';
+import { sites } from '../../shared/regions.js';
+import { buildSite } from './scenery';
+import { PineForest, pineMesh, type ElevationView } from './forest';
+import { sceneryFragment, sceneryVertex, shadeGLSL } from './scenery-shaders';
 import { rescueMesh } from './rescue';
 import { finishFor } from './livery';
 import { airframe, jetFragment, jetVertex } from './airframe';
@@ -230,6 +235,7 @@ uniform float landmark, elevationSpan, elevationTexel;
 uniform int map;
 uniform sampler2D elevation;
 ${atmosphereGLSL}
+${shadeGLSL}
 void main() {
   float distance = length(direction);
   vec3 ray = direction / max(distance, 1.);
@@ -315,10 +321,31 @@ void main() {
     float shelves = elevSample.r * ${TERRAIN_HEIGHT}.0;
     c = map == 0 ? vec3(.10,.34,.35) : vec3(.063,.26,.46);
     c = mix(c, map == 0 ? vec3(.22,.48,.42) : vec3(.16,.52,.63), smoothstep(4.,13.,shelves)*.67);
+    if(map==2) c=mix(vec3(.026,.205,.208),vec3(.16,.60,.49),smoothstep(2.,12.,shelves));
     float swell = fbm(p.xz * .034 + vec2(clock * .08, -clock * .05)) * 2. - 1. + sin(p.x * .07 + p.z * .11 + clock * 1.1) * .35;
     c += smoothstep(.22, .78, swell) * .036 * detail;
     surfaceNormal = normalize(vec3(swell*.048,1.,sin(swell*7.)*.032));
+    if(map==2) {
+      float riffle=broadNoise(vec2(p.x*.063,p.z*.32-clock*.65))-.5;
+      surfaceNormal.xz+=vec2(.045,.12)*riffle;
+      surfaceNormal=normalize(surfaceNormal);
+      c+=vec3(.37,.56,.50)*smoothstep(8.,12.,shelves)*(.45+riffle);
+    }
     float sheen=pow(1.-abs(ray.y),3.);
+    // Approximate reflections of the far bank from the existing elevation
+    // texture. Five samples on visible river pixels, no second scene render.
+    if (map==2 && distance<1750.) {
+      vec3 bounceRay=reflect(ray,surfaceNormal);
+      float bank=0.;
+      for(int i=0;i<5;i++){
+        float travel=47.*exp2(float(i));
+        float ridge=textureLod(elevation,elevUv+bounceRay.xz*travel/elevationSpan,0.).r*${TERRAIN_HEIGHT}.0;
+        bank=max(bank,smoothstep(0.,22.,ridge-11.-max(.018,bounceRay.y)*travel));
+      }
+      float reflected=bank*(1.-smoothstep(1200.,1750.,distance));
+      c=mix(c,vec3(.065,.199,.153),reflected*.6);
+      sheen*=1.-reflected*.87;
+    }
     c=mix(c,sky,.1+sheen*.76);
     c+=vec3(.92,.9,.81)*pow(max(0.,dot(reflect(ray,surfaceNormal),normalize(vec3(-.37,.45,.93)))),120.)*.57;
   } else {
@@ -334,6 +361,16 @@ void main() {
       c = mix(c, vec3(.84,.67,.47), smoothstep(245., 395., p.y) * (1. - slope * .35) * .68);
       c = mix(c, vec3(.32,.26,.25), smoothstep(415., 545., p.y) * .55);
       c += (smoothstep(.26, .74, strata) - .5) * .23 * (1.-smoothstep(8.,28.,footprint));
+    } else if(map==2) {
+      // Mixed conifer canopy, lighter meadows, exposed rock and a pale shoreline.
+      float grove = smoothstep(.17,.83,macroWarp*.61+stone*.54+grain*.29);
+      vec3 pine = mix(vec3(.046,.17,.102),vec3(.31,.49,.178),grove);
+      vec3 grass = mix(vec3(.21,.354,.108),vec3(.49,.625,.253),stone);
+      c=mix(pine,grass,smoothstep(.45,.75,strata+grain*.14));
+      float cliff=smoothstep(.22,.52,slope+grain*.205);
+      vec3 basalt=mix(vec3(.196,.237,.229),vec3(.49,.514,.432),stone);
+      c=mix(c,basalt,max(cliff,smoothstep(295.,451.,p.y+grain*85.)));
+      c=mix(vec3(.67,.59,.424),c,smoothstep(11.,23.,p.y+grain*7.));
     } else {
       float snow = smoothstep(40., 135., p.y + (stone - .5) * 76.) * (1.-smoothstep(.15,.58,slope+grain*.22));
       c = mix(vec3(.14,.238,.324), vec3(.97,.99,1.), snow);
@@ -342,6 +379,13 @@ void main() {
     }
     c += (stone-.5) * .21 * detail + grain * grainContrast*1.8;
     c*=.88+.22*smoothstep(.19,.66,macroWarp+grain*.18);
+    if(map==2 && p.x>=292. && p.x<504. && p.z< -140. && p.z> -398.) {
+      vec2 delta=p.xz-vec2(292.,-222.);
+      float offset=delta.y<0.?abs(length(delta)-138.):abs(delta.x-138.);
+      float stripe=(1.-smoothstep(.35,1.2,offset))*.6+1.-smoothstep(.25,.9,abs(offset-11.5));
+      vec3 road=mix(vec3(.215,.239,.26)+grain*.095,vec3(.92,.84,.59),stripe);
+      c=mix(c,road,1.-smoothstep(14.,16.,offset+grain));
+    }
     if (scorch > .005) {
       float scorchBreakup = fbm(p.xz * .13) * .36 + fbm(p.xz * .37) * .18;
       float charMask = smoothstep(.04, .56, scorch + (scorchBreakup - .22) * scorch);
@@ -354,6 +398,8 @@ void main() {
         vec3 ember = mix(vec3(.92,.22,.04), vec3(1.,.64,.14), hotCracks);
         c = mix(c, ember * .7, coreMask * .42);
         emission += ember * coreMask * (.38 + hotCracks * .62) * (.86 + .14 * sin(clock * 3.1 + p.x * .08));
+      } else if(map==2) {
+        c=mix(c,vec3(.095,.078,.054),charMask);
       } else {
         // Frostline Reach craters: fractured dark ice & exposed basalt
         float fracture = pow(clamp(1. - abs(2. * fbm(p.xz * .24) - 1.), 0., 1.), 2.0);
@@ -375,6 +421,10 @@ void main() {
     }
     visibility=mix(visibility,1.,smoothstep(1750.,2700.,distance));
   }
+  visibility*=siteLight(p);
+  // Sunlit patches between high clouds and small-scale shading on broken rock.
+  float clouds=broadNoise(p.xz*.0017+vec2(clock*.005,clock*.001));
+  visibility*=mix(.72,1.,smoothstep(.17,.67,clouds));
   float diffuse=visibility*light;
   vec3 bounce=vec3(.32,.374,.48)*(.81+.19*surfaceNormal.y);
   c=c*(bounce+diffuse*vec3(.83,.738,.618)) + (1.-visibility)*vec3(.026,.045,.092);
@@ -624,27 +674,8 @@ function buildStructurePoints(kind: StructureKind): Float32Array {
   return new Float32Array(pts);
 }
 
-const patchSize = 512;
 const mapRadius = 3900;
-
-function terrainPatch(): { vertices: Float32Array; indices: Uint16Array } {
-  const cells = patchSize / TERRAIN_GRID;
-  const stride = cells + 1;
-  const vertices = new Float32Array(stride * stride * 3);
-  const indices = new Uint16Array(cells * cells * 6);
-  let cursor = 0;
-  for (let z = 0; z <= cells; z++) {
-    for (let x = 0; x <= cells; x++) {
-      const first = z * stride + x;
-      vertices.set([x * TERRAIN_GRID, 0, z * TERRAIN_GRID], first * 3);
-      if (x === cells || z === cells) continue;
-      const next = first + stride;
-      indices.set([first, first + 1, next, first + 1, next + 1, next], cursor);
-      cursor += 6;
-    }
-  }
-  return { vertices, indices };
-}
+const terrainRanges = [1200, 2250, Infinity];
 
 function visibleBounds(
   center: Vec3,
@@ -702,11 +733,20 @@ export class Renderer {
   trailAlpha: number;
   skyVao: WebGLVertexArrayObject;
   trailVao: WebGLVertexArrayObject;
-  patch: SurfaceHandle;
+  patches: SurfaceHandle[];
   instances: WebGLBuffer;
   origins: Float32Array;
   models: BufferHandle[];
   jet: WebGLProgram;
+  private scenery: WebGLProgram;
+  private depthProgram: WebGLProgram;
+  private shadowFrame: WebGLFramebuffer;
+  private shadowMap: WebGLTexture;
+  private shadowSize = 1024;
+  private shadowOrigin: [number,number] = [0,0];
+  private shadowKey = '';
+  private regions = new Map<number, (BufferHandle & {center: Vec3; radius:number})[]>();
+  private pines?: BufferHandle & {buffer:WebGLBuffer;forest:PineForest};
   structures: Map<string, BufferHandle>;
   effects: Map<string, BufferHandle>;
   locations: Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>;
@@ -741,6 +781,24 @@ export class Renderer {
     this.points = createProgram(gl, pointVertex, pointFragment);
     this.trailProgram = createProgram(gl, trailVertex, trailFragment);
 
+    this.scenery=createProgram(gl,sceneryVertex,sceneryFragment);
+    this.depthProgram=createProgram(gl,sceneryVertex,'#version 300 es\nprecision highp float; void main() {}');
+    this.shadowMap=gl.createTexture()!;
+    this.shadowFrame=gl.createFramebuffer()!;
+    gl.bindTexture(gl.TEXTURE_2D,this.shadowMap);
+    gl.texStorage2D(gl.TEXTURE_2D,1,gl.DEPTH_COMPONENT16,this.shadowSize,this.shadowSize);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,this.shadowFrame);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,this.shadowMap,0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    gl.bindTexture(gl.TEXTURE_2D,null);
+
     this.skyPosition = gl.getAttribLocation(this.sky, 'a');
     this.terrainPosition = gl.getAttribLocation(this.terrain, 'a');
     this.terrainNormal = gl.getAttribLocation(this.terrain, 'n');
@@ -767,14 +825,17 @@ export class Renderer {
     gl.vertexAttribPointer(this.skyPosition, 2, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
 
-    this.patch = this.surfaceBuffer(terrainPatch());
     this.instances = gl.createBuffer()!;
-    gl.bindVertexArray(this.patch.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
-    gl.enableVertexAttribArray(this.terrainOffset);
-    gl.vertexAttribPointer(this.terrainOffset, 2, gl.FLOAT, false, 0, 0);
-    gl.vertexAttribDivisor(this.terrainOffset, 1);
-    gl.bindVertexArray(null);
+    this.patches = ([1, 2, 4] as const).map(step => {
+      const mesh = this.surfaceBuffer(terrainPatch(step));
+      gl.bindVertexArray(mesh.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
+      gl.enableVertexAttribArray(this.terrainOffset);
+      gl.vertexAttribPointer(this.terrainOffset, 2, gl.FLOAT, false, 0, 0);
+      gl.vertexAttribDivisor(this.terrainOffset, 1);
+      gl.bindVertexArray(null);
+      return mesh;
+    });
 
     this.origins = new Float32Array((Math.ceil(mapRadius / patchSize) * 2 + 3) ** 2 * 2);
     this.jet = createProgram(gl, jetVertex, jetFragment);
@@ -867,7 +928,7 @@ export class Renderer {
     if (Array.isArray(value)) {
       if (value.length === 2) gl.uniform2fv(location, value);
       else gl.uniform3fv(location, value);
-    } else if (name === 'map' || name === 'atmo') gl.uniform1i(location, value);
+    } else if (name === 'map' || name === 'atmo' || name === 'shadeMap' || name === 'pine' || name === 'shadowPass') gl.uniform1i(location, value);
     else gl.uniform1f(location, value);
   }
 
@@ -896,7 +957,7 @@ export class Renderer {
     map: number,
     eyeX = 0,
     eyeZ = 0
-  ): { texture: WebGLTexture; originX: number; originZ: number } {
+  ): ElevationView & { texture: WebGLTexture } {
     const gl = this.gl;
     const snapX = Math.round(eyeX / 128) * 128;
     const snapZ = Math.round(eyeZ / 128) * 128;
@@ -1054,7 +1115,7 @@ export class Renderer {
   }
 
   private syncLandmarkChunks(map: number): Map<string, LandmarkChunkGpu> {
-    const m = map === 1 ? 1 : 0;
+    const m = map;
     const chunks = getLandmarkChunks(m);
     const cached = this.landmarkGpuChunks.get(m);
     if (cached?.source === chunks) return cached.handles;
@@ -1090,9 +1151,104 @@ export class Renderer {
     return gpuMap;
   }
 
+  private sceneryBuffers(map:number) {
+    const gl=this.gl;
+    let batches=this.regions.get(map);
+    if(batches)return batches;
+    batches=[];
+    for(const site of sites[map]) {
+      const vertices=buildSite(site);
+      if(!vertices.length) continue;
+      const vao=gl.createVertexArray()!;
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0,3,gl.FLOAT,false,16,0);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1,4,gl.UNSIGNED_BYTE,true,16,12);
+      const center:Vec3=[site.x,site.y+site.rise*.3,site.z];
+      const radius=site.kind==='bridge'?site.span/2+90:225;
+      batches.push({vao,count:vertices.length/4,center,radius});
+    }
+    gl.bindVertexArray(null);
+    this.regions.set(map,batches);
+    return batches;
+  }
+
+  private drawArchitecture(camera:CameraState,state:RenderState,time:number,depth:boolean) {
+    const gl=this.gl;
+    const program=depth ? this.depthProgram:this.scenery;
+    this.setup(program,camera,state,time);
+    this.uniform(program,'shadowOrigin',this.shadowOrigin);
+    this.uniform(program,'shadowPass',Number(depth));
+    this.uniform(program,'pine',0);
+    if(!depth)this.uniform(program,'shadeMap',1);
+    for(const batch of this.sceneryBuffers(state.map)) {
+      if(!depth&&!visibleBounds(batch.center,batch.radius,camera,this.canvas.width/this.canvas.height,mapRadius))continue;
+      gl.bindVertexArray(batch.vao);
+      gl.drawArrays(gl.TRIANGLES,0,batch.count);
+    }
+    if(state.map===2 && this.pines) {
+      this.uniform(program,'pine',1);
+      this.uniform(program,'reach',this.canvas.width<=900 ? 1152 : 1728);
+      gl.bindVertexArray(this.pines.vao);
+      gl.drawElementsInstanced(gl.TRIANGLES,this.pines.count,gl.UNSIGNED_SHORT,0,this.pines.forest.count);
+    }
+    gl.bindVertexArray(null);
+  }
+
+  // A depth-only pass runs when changing regions, sun angle or forest tiles,
+  // never for individual moving aircraft.
+  private updateShadows(camera:CameraState,state:RenderState,time:number,elev:ElevationView) {
+    const gl=this.gl;
+    const x=state.map===2?Math.round(camera.eye[0]/256)*256:0;
+    const z=state.map===2?Math.round(camera.eye[2]/256)*256:0;
+    const key=[state.map,state.atmosphere==='golden',x,z].join('/');
+    let dirty=this.shadowKey!==key;
+    if(state.map===2) {
+      if(!this.pines) {
+        const vao=gl.createVertexArray()!,buffer=gl.createBuffer()!,{vertices,indices}=pineMesh();
+        gl.bindVertexArray(vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0,3,gl.FLOAT,false,12,0);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+        gl.enableVertexAttribArray(2);
+        gl.vertexAttribPointer(2,4,gl.FLOAT,false,16,0);
+        gl.vertexAttribDivisor(2,1);
+        gl.bindVertexArray(null);
+        this.pines={vao,buffer,count:indices.length,forest:new PineForest()};
+      }
+      const {forest,buffer}=this.pines;
+      if(forest.update(x,z,this.canvas.width<=900,elev)) {
+        gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+        gl.bufferData(gl.ARRAY_BUFFER,forest.instances.subarray(0,forest.count*4),gl.DYNAMIC_DRAW);
+        dirty=true;
+      }
+    }
+    if(dirty) {
+      this.shadowKey=key;
+      this.shadowOrigin=[x,z];
+      gl.bindFramebuffer(gl.FRAMEBUFFER,this.shadowFrame);
+      gl.viewport(0,0,this.shadowSize,this.shadowSize);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      this.drawArchitecture(camera,state,time,true);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      gl.viewport(0,0,this.canvas.width,this.canvas.height);
+    }
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D,this.shadowMap);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
   prepare(map: number, eyeX = 0, eyeZ = 0): void {
     this.elevationTexture(map, eyeX, eyeZ);
-    this.syncLandmarkChunks(map);
+    if (map !== 2) this.syncLandmarkChunks(map);
+    this.sceneryBuffers(map);
   }
 
   drawSurfaces(
@@ -1103,9 +1259,12 @@ export class Renderer {
     aspect: number
   ): void {
     const gl = this.gl;
-    this.setup(this.terrain, camera, state, time);
     gl.activeTexture(gl.TEXTURE0);
     const elev = this.elevationTexture(state.map, camera.eye[0], camera.eye[2]);
+    this.updateShadows(camera,state,time,elev);
+    this.setup(this.terrain,camera,state,time);
+    this.uniform(this.terrain,'shadowOrigin',this.shadowOrigin);
+    this.uniform(this.terrain,'shadeMap',1);
     gl.bindTexture(gl.TEXTURE_2D, elev.texture);
     this.uniform(this.terrain, 'elevationOrigin', [elev.originX, elev.originZ]);
     this.uniform(this.terrain, 'elevationSpan', ELEVATION_SPAN);
@@ -1137,16 +1296,25 @@ export class Renderer {
     }
 
     this.uniform(this.terrain, 'landmark', 0);
-    gl.bindVertexArray(this.patch.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
     gl.bufferData(gl.ARRAY_BUFFER, this.origins.subarray(0, patches.length * 2), gl.STREAM_DRAW);
     gl.enable(gl.CULL_FACE);
-    gl.drawElementsInstanced(gl.TRIANGLES, this.patch.count, this.patch.type, 0, patches.length);
+    let start = 0;
+    for (let i = 0; i < this.patches.length; i++) {
+      let end = start;
+      while (end < patches.length && patches[end][2] <= terrainRanges[i]) end++;
+      if (end === start) continue;
+      const mesh = this.patches[i];
+      gl.bindVertexArray(mesh.vao);
+      gl.vertexAttribPointer(this.terrainOffset, 2, gl.FLOAT, false, 0, start * 8);
+      gl.drawElementsInstanced(gl.TRIANGLES, mesh.count, mesh.type, 0, end - start);
+      start = end;
+    }
     gl.disable(gl.CULL_FACE);
 
     const lmCenter: Vec3 = state.map === 1 ? [GLACIER_VAULT.x, 200, GLACIER_VAULT.z] : [VOLCANO.x, 220, VOLCANO.z];
     const lmRadius = state.map === 1 ? 400 : 435;
-    if (visibleBounds(lmCenter, lmRadius, camera, aspect, mapRadius)) {
+    if (state.map !== 2 && visibleBounds(lmCenter, lmRadius, camera, aspect, mapRadius)) {
       const gpuChunks = this.syncLandmarkChunks(state.map);
       this.uniform(this.terrain, 'landmark', 1);
       for (const chunk of gpuChunks.values()) {
@@ -1193,6 +1361,7 @@ export class Renderer {
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.depthMask(true);
     this.drawSurfaces(camera, state, time, objects, width / height);
+    this.drawArchitecture(camera,state,time,false);
     this.drawJets(camera, state, time, objects);
     this.setup(this.points, camera, state, time);
     for (const object of objects) if (object.kind && this.structures.has(object.kind)) this.draw(object);

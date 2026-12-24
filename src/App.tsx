@@ -3,6 +3,7 @@ import { PhotoMode } from './components/PhotoMode';
 import { drawFlightCues } from './engine/instruments';
 import { TouchControls } from './components/TouchControls';
 import { CREW_RESCUE_SECONDS, DIFFICULTY_LABELS } from '../shared/combat-rules.js';
+import { RegionChart } from './components/RegionChart';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AtmospherePreset,
@@ -329,6 +330,7 @@ export const App: React.FC = () => {
     (
       mode: GameMode,
       opts?: {
+        river?: boolean;
         caldera?: boolean;
         glacier?: boolean;
         levelId?: number;
@@ -355,7 +357,7 @@ export const App: React.FC = () => {
                 ? opts?.timeTrialCourse === 'glacier'
                   ? 1
                   : 0
-                : opts?.glacier
+                : opts?.river ? 2 : opts?.glacier
                   ? 1
                   : opts?.caldera
                     ? 0
@@ -372,10 +374,12 @@ export const App: React.FC = () => {
         position = [VOLCANO.x, VOLCANO.tunnelAltitude, VOLCANO.z - 436];
       } else if (opts?.glacier || opts?.timeTrialCourse === 'glacier') {
         position = [GLACIER_VAULT.x, GLACIER_VAULT.tunnelAltitude, GLACIER_VAULT.z - 420];
+      } else if (opts?.river) {
+        position = [-240, 85, -1300];
       } else if (mode === 'skirmish' || mode === 'powers') {
-        position = map === 0 ? [0, 690, -680] : [-420, 690, -640];
+        position = map === 2 ? [-240, 580, -1080] : map === 0 ? [0, 690, -680] : [-420, 690, -640];
       } else {
-        position = map === 0 ? [0, 560, -1040] : [-290, 580, -1050];
+        position = map === 2 ? [-236, 370, -1430] : map === 0 ? [0, 560, -1460] : [-290, 580, -1050];
       }
 
       rendererRef.current.prepare(map, position[0], position[2]);
@@ -413,13 +417,15 @@ export const App: React.FC = () => {
         map,
       });
       m.flightRegion = map;
-      m.tunnelStart = opts?.caldera ? 'caldera' : opts?.glacier ? 'glacier' : undefined;
+      m.routeStart = opts?.river ? 'river' : opts?.caldera ? 'caldera' : opts?.glacier ? 'glacier' : undefined;
       if(m.timeTrialCourse) {
         const records = trialRecords(pilotLogRef.current, Boolean(m.powerGates));
         m.trialBest = records.bestTimeTrials[m.timeTrialCourse];
         m.trialBestSplits = records.bestSplits?.[m.timeTrialCourse];
       }
-      if (opts?.caldera) {
+      if (opts?.river) {
+        m.message = 'ALDER RIVER • Fly under the bridge, then bank right with the river';
+      } else if (opts?.caldera) {
         m.message = 'ASHMOUTH CALDERA • Enter at 137 m · B airbrake · Four cardinal exits';
       } else if (opts?.glacier) {
         m.message = 'GLACIER VAULT • Enter at 124 m · Four crystalline tunnels + skylight';
@@ -1681,8 +1687,8 @@ export const App: React.FC = () => {
               {hud.flameout ? 'ENGINE FLAMEOUT' : 'BINGO FUEL'}
               <span>
                 {hud.flameout
-                  ? 'NO THRUST · GLIDE TO VOLCANO CORE DEPOT TO REFUEL'
-                  : 'FUEL BELOW 20% · FLY THROUGH CENTRAL VOLCANO DEPOT'}
+                  ? 'NO THRUST · GLIDE TO THE CENTRAL DEPOT TO REFUEL'
+                  : 'FUEL BELOW 20% · FLY THROUGH THE CENTRAL DEPOT'}
               </span>
             </div>
           )}
@@ -1793,18 +1799,16 @@ export const App: React.FC = () => {
                 ))}
               </div>
             </div>
-            <div className="cards">
+            <div className="cards regions">
               {maps.map((m) => (
                 <button
                   key={m.id}
                   className={`card ${settings.map === m.id ? 'selected' : ''}`}
                   onClick={() => updateSettings({ map: m.id })}
                 >
-                  <div className={`map-art ${m.id === 1 ? 'ice' : ''}`} />
-                  <small>
-                    {m.region} · {m.landmarkName.toUpperCase()}
-                  </small>
+                  <small>{m.region}</small>
                   <h3>{m.name}</h3>
+                  <RegionChart map={m.id} />
                   <p>{m.description}</p>
                 </button>
               ))}
@@ -1818,6 +1822,9 @@ export const App: React.FC = () => {
               </button>
               <button className="secondary" onClick={() => launchMode('endless', { glacier: true })}>
                 Launch Glacier Vault Run
+              </button>
+              <button className="secondary" onClick={() => launchMode('endless', { river: true })}>
+                Launch Alder River Run
               </button>
             </div>
           </div>
@@ -2050,7 +2057,7 @@ export const App: React.FC = () => {
                 <button className="secondary" onClick={()=>{
                   const m=missionRef.current!;
                   launchMode(m.mode,{levelId:m.levelId,skirmish:m.skirmishConfig,timeTrialCourse:m.timeTrialCourse,
-                    caldera:m.tunnelStart==='caldera',glacier:m.tunnelStart==='glacier'});
+                    caldera:m.routeStart==='caldera',glacier:m.routeStart==='glacier',river:m.routeStart==='river'});
                 }}>Restart flight</button>
               )}
               <button className="secondary" onClick={() => setModal('settings')}>
