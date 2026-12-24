@@ -1,5 +1,10 @@
 import type { BotDifficulty, FlightState, Vec3, WeaponsState } from '../src/engine/types';
 
+export const STARTING_AMMO: Readonly<{ missiles: number; rockets: number }>;
+export function weaponState(
+  spec: { missiles: number; rockets: number; flares: number },
+  loadout: 'start' | 'full'
+): WeaponsState;
 export const BOT_HULL: Record<BotDifficulty, number>;
 export const DIFFICULTY_LABELS: Record<BotDifficulty, string>;
 export const CREW_RESCUE_SECONDS: number;

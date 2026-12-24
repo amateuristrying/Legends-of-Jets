@@ -38,10 +38,10 @@ test('a Mirage can brake inside Ashmouth and exit through the eastern tunnel', (
   assert.ok(flight.pos[0] >= x + 405);
 });
 
-test('unlimited rounds overheat and cycle, while missile and rocket racks match the airframe', () => {
+test('unlimited rounds overheat and cycle with two missiles and six rockets at launch', () => {
   const flight = newFlight(0, [0, 700, 0]);
   const mission = newMission('endless', flight);
-  assert.equal(mission.arms.missiles, planes[0].missiles);
+  assert.equal(mission.arms.missiles, 2);
   assert.equal(mission.arms.rockets, planes[0].rockets);
   for (let frame = 0; frame < 230; frame++) tick(mission, flight, { ...idle, fire: true });
   assert.equal(mission.arms.overheated, true);
@@ -130,7 +130,7 @@ test('Dead Air progresses from a five-contact ambush through combat, jamming and
   assert.deepEqual([...phases], ['ambush', 'combat', 'jammed', 'relay']);
   assert.equal(mission.allies.length, 0);
   assert.equal(mission.kills, 5);
-  assert.ok(mission.arms.missiles < planes[2].missiles);
+  assert.ok(mission.arms.missiles < 2);
   assert.equal(mission.signal, false);
   for (const relay of RELAYS) {
     const selected = { ...mission, phase: 'relay', effects: [], shots: [] };

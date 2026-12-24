@@ -79,7 +79,7 @@ function spawn(pilot, map) {
   pilot.spawnShield = 1.6;
   pilot.refuelCooldown = 0;
   if (pilot.bot) pilot.flight.hull = pilot.flight.maxHull = pilot.botHull;
-  pilot.armory.arms = weapons(pilot.type);
+  pilot.armory.arms = weapons(pilot.type, pilot.bot ? 'full' : 'start');
   pilot.armory.target = null;
   pilot.armory.lockProgress = 0;
 }
@@ -334,7 +334,7 @@ export function tickMatch(match, now, dt = STEP) {
       pilot.flight.lowFuel = false;
       pilot.flight.flameout = false;
       pilot.flight.hull = pilot.flight.maxHull;
-      pilot.armory.arms = weapons(pilot.type);
+      pilot.armory.arms = weapons(pilot.type, 'full');
       pilot.refuelCooldown = 4.0;
       pilot.armory.message = 'VOLCANO CORE DEPOT • Fuel 100%, Hull repaired & Weapons rearmed!';
       pilot.armory.event++;

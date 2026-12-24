@@ -1,4 +1,4 @@
-import { CANNON_DAMAGE, CANNON_SPEED, MISSILE_DAMAGE, cannonLead, hitSegment, stepFlarePattern, trackLock } from '../../shared/combat-rules.js';
+import { CANNON_DAMAGE, CANNON_SPEED, MISSILE_DAMAGE, weaponState, cannonLead, hitSegment, stepFlarePattern, trackLock } from '../../shared/combat-rules.js';
 import {
   add,
   CENTRAL_REFUEL_RADIUS,
@@ -28,23 +28,8 @@ export const RELAYS = [
   { id: 'C', name: 'Needle Array', pos: [895, 0, 520], detail: 'A relay tower beyond the eastern peaks.' },
 ];
 
-export function weapons(planeType = 0) {
-  const spec = planes[planeType] ?? planes[0];
-  return {
-    heat: 0,
-    overheated: false,
-    gunDelay: 0,
-    missileDelay: 0,
-    rocketDelay: 0,
-    missiles: spec.missiles,
-    maxMissiles: spec.missiles,
-    rockets: spec.rockets,
-    maxRockets: spec.rockets,
-    flare: 0,
-    flaresLeft: spec.flares,
-    maxFlares: spec.flares,
-    evade: 0,
-  };
+export function weapons(planeType = 0, loadout = 'start') {
+  return weaponState(planes[planeType] ?? planes[0], loadout);
 }
 
 function formationAircraft(type, pos, friendly, index) {
@@ -338,7 +323,7 @@ export function stepMission(mission, flight, command, map, dt) {
     mission.refuelCooldown <= 0 &&
     dist3(flight.pos, centralRefuelPosition(map)) <= CENTRAL_REFUEL_RADIUS
   ) {
-    const fresh = weapons(flight.type);
+    const fresh = weapons(flight.type, 'full');
     flight.fuel = flight.maxFuel;
     flight.lowFuel = false;
     flight.flameout = false;

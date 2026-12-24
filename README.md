@@ -20,7 +20,9 @@ Drag the aircraft to inspect it. Use the arrows to cycle through your unlocked f
 - Select a mode and choose **Play**. The campaign opens at your first unfinished mission.
 - For a first flight, try **Time Trials → Skyline Sprint**. Fly through ten gold gates above Ember Canyon. White gates show upcoming turns. Each split compares against the corresponding checkpoint in your fastest completed run.
 - On phones, turn to landscape and tap the fullscreen icon in the hangar or flight HUD. If the browser blocks fullscreen, try adding the game to your home screen. Returning to portrait pauses solo play. Online Crew matches keep running.
-- On touchscreens, drag the left stick to steer. The right buttons support simultaneous input.
+- Drag the left stick to steer. You can hold **Fire** for the cannon while steering and holding **Boost** or **Brake**. Tap **Roll** or **Flare** for a single maneuver.
+- Tap the launcher below **Fire** to fire the selected weapon. The circular arrows switch between **RKT** (unguided rockets) and **MSL** (guided missiles) without firing. Both controls show remaining ammo. Wait for the missile button to turn green before launching.
+- Every player starts with **6 rockets and 2 missiles** in solo and Crew. A depot fills your aircraft to the capacities below.
 - Turn up effects in Settings for sampled cannon bursts, missile launches, rocket fire and jet flybys. The offline build includes the audio files.
 - In a solo session, press **Escape** or **Pause** for restart and **Photo mode**. Drag to orbit, adjust zoom and tilt, and choose **Save PNG** for a frame without the HUD. The flight stays paused when you leave photo mode.
 - New pilots start with **Auto** render detail. It adjusts the 3D buffer between 640 and 1920 pixels wide, within display limits. The HUD renders separately. Existing manual preferences are kept.
@@ -50,13 +52,13 @@ Terrain generation and landmark collision boundaries are shared by the client an
 
 ### 5 Playable Airframes
 
-| Airframe | Role | Top Speed | Turn | Hull | Fuel | Missiles / Rockets / Flares | Unlock |
+| Airframe | Role | Top Speed | Turn | Hull | Fuel | Capacity (Missiles / Rockets / Flares) | Unlock |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | **Needle F-5** | Light Interceptor | 102 | 1.28 | 100 | 240 | 3 / 6 / 4 | Starter |
-| **Mirage M-III** | Heavy Delta Striker | 90 | 0.90 | 135 | 300 | 4 / 12 / 4 | Starter |
-| **Spectre SU-27** | Air Superiority | 118 | 1.08 | 115 | 340 | 5 / 8 / 5 | Starter |
-| **Wraith YF-23** | Stealth Interceptor (`-35%` enemy lock range) | 124 | 1.16 | 105 | 280 | 5 / 8 / 6 | 6 Campaign levels or 25 kills |
-| **Valkyrie XV-9** | Ace Experimental | 128 | 1.32 | 125 | 320 | 6 / 12 / 6 | 15 Campaign levels or 75 kills |
+| **Mirage M-III** | Heavy Delta Striker | 90 | 0.90 | 135 | 300 | 3 / 12 / 4 | Starter |
+| **Spectre SU-27** | Air Superiority | 118 | 1.08 | 115 | 340 | 3 / 8 / 5 | Starter |
+| **Wraith YF-23** | Stealth Interceptor (`-35%` enemy lock range) | 124 | 1.16 | 105 | 280 | 3 / 8 / 6 | 6 Campaign levels or 25 kills |
+| **Valkyrie XV-9** | Ace Experimental | 128 | 1.32 | 125 | 320 | 3 / 12 / 6 | 15 Campaign levels or 75 kills |
 
 ### Game Modes
 * **30-Level Campaign (5 Acts)**: *Act I: Dead Air*, *Act II: Northern Crossing*, *Act III: Scorched Horizon*, *Act IV: Arctic Siege*, and *Act V: Legends of the Sky* — spanning 11 mission archetypes including canyon dogfights, Ridge Station defense, tunnel runs, low-ceiling stealth, convoy escort extraction, SEAD ground strikes, relay blitz, survival waves, and 5 distinct Ace Boss encounters (`CINDER-1`, `GLACIER-1`, `PYRE`, `SUBZERO`, `SOVEREIGN`).
@@ -105,7 +107,7 @@ All bindings are customizable in **Settings**, with full support for **Mouse-Aim
 | Afterburner | `Shift` | Speed boost (`~3x` fuel burn) |
 | Airbrake | `B` | Decelerate for tight canyon/tunnel passes |
 | Fire Cannon | `G` | Unlimited rounds, 20 damage per hit. A confirmed lock enables aim assist. |
-| Launch Missile | `M` | Three per aircraft, 80 damage per hit. Wait for the green lock indicator. |
+| Launch Missile | `M` | Two at launch, three after rearming. Each hit deals 80 damage. Wait for the green lock indicator. |
 | Fire Rocket | `X` | Unguided pod salvo (`18m` crater & wall carving) |
 | Deploy Flare | `F` | One charge drops three staggered decoy pods to divert incoming missiles. |
 | Toggle Radar | `R` | Show/hide tactical minimap (click relays to inspect) |

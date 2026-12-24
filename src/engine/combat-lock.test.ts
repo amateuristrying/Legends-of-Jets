@@ -24,7 +24,7 @@ describe('Combat targeting and support', () => {
     expect(mission.target).toBe(lead);
     expect(mission.lockProgress).toBeCloseTo(0.5);
     expect(updatePlayerWeapons(mission, flight, { ...idle, missile: true }, 0, dt).firedMissile).toBe(false);
-    expect(mission.arms.missiles).toBe(3);
+    expect(mission.arms.missiles).toBe(2);
     updatePlayerWeapons(mission, flight, { ...idle, fire: true }, 0, dt);
     expect(mission.shots[0]).toMatchObject({ kind: 'tracer', assisted: false, damage: 20 });
 
@@ -35,6 +35,7 @@ describe('Combat targeting and support', () => {
     expect(mission.target).toBe(lead);
     expect(mission.lockProgress).toBe(1);
     expect(updatePlayerWeapons(mission, flight, { ...idle, missile: true }, 0, dt).firedMissile).toBe(true);
+    expect(mission.arms).toMatchObject({ missiles: 1, rockets: 6 });
     expect(mission.shots.at(-1)).toMatchObject({ kind: 'missile', target: lead, damage: 80 });
 
     lead.pos = [650, 750, 250];
@@ -66,7 +67,16 @@ describe('Combat targeting and support', () => {
     hit('tracer', 20);
     expect(target.hp).toBe(0);
     expect(mission.kills).toBe(1);
-    expect([0, 1, 2, 3, 4].map(plane => createWeapons(plane).missiles)).toEqual([3, 3, 3, 3, 3]);
+  });
+
+  it.each([0, 1, 2, 3, 4])('starts airframe %i with six rockets and two missiles', plane => {
+    for (const mode of ['story', 'skirmish', 'survival', 'endless', 'powers'] as const) {
+      const flight = newFlight(plane, [0, 680, -720]);
+      const mission = createMission(mode, flight);
+      expect(mission.arms).toMatchObject({ missiles: 2, rockets: 6 });
+      expect(updatePlayerWeapons(mission, flight, { ...idle, rocket: true }, 0, dt).firedRocket).toBe(true);
+      expect(mission.arms).toMatchObject({ missiles: 2, rockets: 5 });
+    }
   });
 
   it('drops three separate pods, blooms each one, and spends one flare charge', () => {

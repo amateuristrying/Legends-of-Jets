@@ -2,7 +2,7 @@ import { FlightResolution } from './engine/resolution';
 import { PhotoMode } from './components/PhotoMode';
 import { drawFlightCues } from './engine/instruments';
 import { TouchControls } from './components/TouchControls';
-import { CREW_RESCUE_SECONDS, DIFFICULTY_LABELS } from '../shared/combat-rules.js';
+import { CREW_RESCUE_SECONDS, DIFFICULTY_LABELS, STARTING_AMMO } from '../shared/combat-rules.js';
 import { RegionChart } from './components/RegionChart';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
@@ -103,6 +103,7 @@ interface HudSnapshot {
   missiles: number;
   maxMissiles: number;
   rockets: number;
+  locked: boolean;
   flareText: string;
   flaresLeft: number;
   kills: number;
@@ -138,9 +139,9 @@ const INITIAL_HUD: HudSnapshot = {
   flameout: false,
   heat: 0,
   overheated: false,
-  missiles: 3,
-  maxMissiles: 3,
-  rockets: 6,
+  ...STARTING_AMMO,
+  maxMissiles: planes[0].missiles,
+  locked: false,
   flareText: 'READY',
   flaresLeft: 4,
   kills: 0,
@@ -536,13 +537,13 @@ export const App: React.FC = () => {
   }, [launchMode, returnToHangar, showToast]);
 
   useEffect(()=>{
-    if (!modal && !blocked) return;
+    if (!modal && !blocked && !hud.dead) return;
     pointerRef.current=null;
     keysRef.current.clear();
     pressedRef.current.clear();
     rollQueuedRef.current=false;
     stick.current=[0,0];
-  },[modal,blocked]);
+  },[modal,blocked,hud.dead]);
 
   // Input listeners (customizable keys + mouse-aim + pointer + failed debrief Space retry)
   useEffect(() => {
@@ -622,7 +623,7 @@ export const App: React.FC = () => {
     };
     const onPointerDown = (e: PointerEvent) => {
       if (blockedRef.current || modalRef.current || sceneStateRef.current !== 'flight' || e.pointerType !== 'mouse') return;
-      if (e.target instanceof Element && e.target.closest('button,#minimap')) return;
+      if (e.target instanceof Element && e.target.closest('button,#minimap,#touch')) return;
       if (e.button === 0) keysRef.current.add('mouse-fire');
       if (e.button === 2) pressedRef.current.add('rocket');
     };
@@ -728,9 +729,9 @@ export const App: React.FC = () => {
       const held = (...names: string[]) => Number(names.some((n) => ks.has(n)));
       let turn = held(b.right, 'arrowright') - held(b.left, 'arrowleft');
       let pitch = held(b.climb, 'arrowup') - held(b.dive, 'arrowdown');
-      let boost = Boolean(held(b.boost));
-      let brake = Boolean(held(b.brake));
-      let fire = Boolean(held(b.gun, 'mouse-fire'));
+      let boost = Boolean(held(b.boost, 'touch-boost'));
+      let brake = Boolean(held(b.brake, 'touch-brake'));
+      let fire = Boolean(held(b.gun, 'mouse-fire', 'touch-gun'));
       let missile = pressedRef.current.has('missile');
       let rocket = pressedRef.current.has('rocket');
       let flare = pressedRef.current.has('flare');
@@ -1254,6 +1255,7 @@ export const App: React.FC = () => {
             missiles: m.arms.missiles,
             maxMissiles: m.arms.maxMissiles,
             rockets: m.arms.rockets,
+            locked: Boolean(m.target) && m.lockProgress >= 1,
             flareText: m.arms.flare > 0 ? `${m.arms.flare.toFixed(1)}S` : 'READY',
             flaresLeft: m.arms.flaresLeft,
             kills: m.kills + m.groundKills,
@@ -1717,9 +1719,15 @@ export const App: React.FC = () => {
 
           <TouchControls
             race={missionRef.current?.mode === 'timetrial'}
+            inactive={blocked || Boolean(modal) || hud.dead}
+            rockets={hud.rockets}
+            missiles={hud.missiles}
+            locked={hud.locked}
+            flareReady={hud.flaresLeft > 0 && hud.flareText === 'READY'}
+            overheated={hud.overheated}
             steer={(x,y)=>{stick.current=[x,y];}}
             hold={(action,down)=>{
-              const key=settings.bindings[action];
+              const key='touch-'+action;
               if(down) keysRef.current.add(key);
               else keysRef.current.delete(key);
             }}
@@ -1874,7 +1882,7 @@ export const App: React.FC = () => {
                         <span>{Math.round(p.turn * 100)}</span>
                       </div>
                       <div className="stat-bar">
-                        <span>ARM</span>
+                        <span title="Maximum missiles and rockets after rearming">MAX</span>
                         <i>
                           <b style={{ width: `${((p.missiles + p.rockets) / 18) * 100}%` }} />
                         </i>

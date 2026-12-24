@@ -272,7 +272,7 @@ function startPowerWave(mission: MissionState, flight: FlightState, cfg: Skirmis
     enemy.yaw = flight.yaw + Math.PI;
   });
   mission.phaseTime = 0;
-  mission.arms = createWeapons(flight.type);
+  mission.arms = createWeapons(flight.type, mission.wave === 1 ? 'start' : 'full');
   mission.shots = [];
   mission.target = null;
   mission.lockProgress = 0;
@@ -709,7 +709,7 @@ export function stepMission(
     mission.refuelCooldown <= 0 &&
     dist3(flight.pos, centralRefuelPosition(map)) <= CENTRAL_REFUEL_RADIUS
   ) {
-    const freshArms = createWeapons(flight.type);
+    const freshArms = createWeapons(flight.type, 'full');
     flight.fuel = flight.maxFuel;
     flight.lowFuel = false;
     flight.flameout = false;
@@ -764,7 +764,7 @@ export function stepMission(
           flight.fuel = flight.maxFuel;
           flight.lowFuel = false;
           flight.flameout = false;
-          mission.arms = createWeapons(flight.type);
+          mission.arms = createWeapons(flight.type, 'full');
           tell(mission, 'REARM RING • Fuel, hull, missiles and flares restored!');
         }
       }

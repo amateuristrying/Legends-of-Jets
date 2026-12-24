@@ -1,5 +1,5 @@
 import { RESCUE_DURATION } from './flight';
-import { BOT_HULL, CANNON_DAMAGE, CANNON_SPEED, MISSILE_DAMAGE, cannonLead, hitSegment, stepFlarePattern, trackLock, type LockView } from '../../shared/combat-rules.js';
+import { BOT_HULL, CANNON_DAMAGE, CANNON_SPEED, MISSILE_DAMAGE, weaponState, cannonLead, hitSegment, stepFlarePattern, trackLock, type LockView } from '../../shared/combat-rules.js';
 import type {
   AircraftEntity,
   BossProfile,
@@ -128,23 +128,8 @@ export function tell(mission: MissionState, message: string): void {
   mission.event++;
 }
 
-export function createWeapons(planeType = 0): WeaponsState {
-  const spec = planes[planeType] ?? planes[0];
-  return {
-    heat: 0,
-    overheated: false,
-    gunDelay: 0,
-    missileDelay: 0,
-    rocketDelay: 0,
-    missiles: spec.missiles,
-    maxMissiles: spec.missiles,
-    rockets: spec.rockets,
-    maxRockets: spec.rockets,
-    flare: 0,
-    flaresLeft: spec.flares,
-    maxFlares: spec.flares,
-    evade: 0,
-  };
+export function createWeapons(planeType = 0, loadout: 'start' | 'full' = 'start'): WeaponsState {
+  return weaponState(planes[planeType] ?? planes[0], loadout);
 }
 
 export function spawnEffect(

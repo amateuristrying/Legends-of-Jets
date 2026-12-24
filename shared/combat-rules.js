@@ -1,3 +1,25 @@
+// All player sorties start with the same load. A depot can fill the full rack.
+export const STARTING_AMMO = Object.freeze({ missiles: 2, rockets: 6 });
+
+export function weaponState(spec, loadout) {
+  const ammo = loadout === 'full' ? spec : STARTING_AMMO;
+  return {
+    heat: 0,
+    overheated: false,
+    gunDelay: 0,
+    missileDelay: 0,
+    rocketDelay: 0,
+    missiles: Math.min(ammo.missiles, spec.missiles),
+    maxMissiles: spec.missiles,
+    rockets: Math.min(ammo.rockets, spec.rockets),
+    maxRockets: spec.rockets,
+    flare: 0,
+    flaresLeft: spec.flares,
+    maxFlares: spec.flares,
+    evade: 0,
+  };
+}
+
 export const BOT_HULL = { standard: 100, veteran: 125, ace: 150, legend: 175 };
 export const DIFFICULTY_LABELS = { standard: 'Easy', veteran: 'Medium', ace: 'Hard', legend: 'Legend' };
 export const CREW_RESCUE_SECONDS = 1.45;

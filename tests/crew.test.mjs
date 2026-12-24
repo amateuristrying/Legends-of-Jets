@@ -162,7 +162,10 @@ test('Crew match supports rockets, 5 airframes, and central [0, 0] volcano refue
     const [p1, p2] = match.pilots;
     assert.equal(p1.flight.maxHull, planes[3].hull);
     assert.equal(p2.flight.maxHull, planes[4].hull);
-    assert.equal(p1.armory.arms.rockets, planes[3].rockets);
+    for (const pilot of snapshot(match, 0).pilots) {
+      assert.equal(pilot.arms.rockets, 6);
+      assert.equal(pilot.arms.missiles, 2);
+    }
 
     // Fire rocket and hit opponent
     p1.flight.pos = [0, 700, -520];
@@ -175,7 +178,7 @@ test('Crew match supports rockets, 5 airframes, and central [0, 0] volcano refue
     setMatchInput(match, p1.id, { rocket: true }, 25);
     for (let i = 1; i <= 10; i++) tickMatch(match, i * 25);
     assert.ok(p2.flight.hull < hullBefore);
-    assert.equal(p1.armory.arms.rockets, planes[3].rockets - 1);
+    assert.equal(p1.armory.arms.rockets, 5);
 
     // Fly into central [0, tunnelAltitude, 0] depot to refuel & rearm
     p1.flight.pos = centralRefuelPosition(map);
