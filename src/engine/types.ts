@@ -1,12 +1,13 @@
+import type { Power, PowerGate } from './powers';
 import type { RearmRing } from '../../shared/combat-rules.js';
 
 export type Vec3 = [number, number, number];
 
 export type AtmospherePreset = 'day' | 'golden' | 'night' | 'storm' | 'aurora';
 export type FlightModelMode = 'arcade' | 'sim-lite';
-export type BotDifficulty = 'standard' | 'veteran' | 'ace';
+export type BotDifficulty = 'standard' | 'veteran' | 'ace' | 'legend';
 export type TrialCourse = 'caldera' | 'glacier' | 'skyline';
-export type GameMode = 'endless' | 'story' | 'skirmish' | 'timetrial' | 'survival' | 'crew';
+export type GameMode = 'endless' | 'story' | 'skirmish' | 'timetrial' | 'survival' | 'powers' | 'crew';
 export type MedalRank = 'S' | 'A' | 'B' | 'C';
 
 export interface MapSpec {
@@ -61,6 +62,8 @@ export interface FlightState {
   stalling: boolean;
   gLoad: number;
   death: number;
+  powers?: Record<Power, number>;
+  spawnGuard?: number;
   recovered: boolean;
   hull: number;
   maxHull: number;
@@ -265,6 +268,8 @@ export interface MissionState {
   groundTargets: GroundTarget[];
   rings: RingCheckpoint[];
   rearmRings: RearmRing[];
+  powerGates?: PowerGate[];
+  pickup?: { power: Power; at: number };
   nextRingIndex: number;
   extractionPos?: Vec3;
   shots: ShotEntity[];

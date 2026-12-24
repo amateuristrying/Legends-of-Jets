@@ -2,7 +2,7 @@ import { FlightResolution } from './engine/resolution';
 import { PhotoMode } from './components/PhotoMode';
 import { drawFlightCues } from './engine/instruments';
 import { TouchControls } from './components/TouchControls';
-import { DIFFICULTY_LABELS } from '../shared/combat-rules.js';
+import { CREW_RESCUE_SECONDS, DIFFICULTY_LABELS } from '../shared/combat-rules.js';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AtmospherePreset,
@@ -32,7 +32,10 @@ import {
   wingtipPositions,
 } from './engine/world';
 import { cameraAt, Renderer, type CameraState, type RenderObject, type RenderTrail, type TrailSample } from './engine/renderer';
-import { interpolateFlight, newFlight, SIM_STEP, stepFlight, views } from './engine/flight';
+import { FullscreenButton, RotateScreen, useLandscape } from './components/DisplayMode';
+import { POWER_NAMES, POWERS, POWER_DURATION } from './engine/powers';
+import { rescueShot } from './engine/rescue';
+import { RESCUE_DURATION, interpolateFlight, newFlight, SIM_STEP, stepFlight, views } from './engine/flight';
 import { advanceFlightCamera, sampleFlightCamera, photoCamera, DEFAULT_PHOTO } from './engine/flight-camera';
 import { drawCockpit } from './engine/cockpit';
 import { drawCombatHud, Radar } from './engine/radar';
@@ -60,6 +63,7 @@ import { CrewModal } from './components/CrewModal';
 import { SettingsModal } from './components/SettingsModal';
 import { PilotLogModal } from './components/PilotLogModal';
 
+const RETRY_SECONDS = RESCUE_DURATION * .48;
 type ModalId =
   | null
   | 'maps'
@@ -67,6 +71,7 @@ type ModalId =
   | 'settings'
   | 'campaign'
   | 'skirmish'
+  | 'powers'
   | 'timetrial'
   | 'pilotlog'
   | 'crew'
@@ -84,6 +89,8 @@ interface HudSnapshot {
   hull: number;
   maxHull: number;
   dead: boolean;
+  rescue?: number;
+  powers?: FlightState['powers'];
   stalling: boolean;
   fuelPct: number;
   fuelBurnRate: number;
@@ -185,6 +192,10 @@ function activeGamepad() {
 }
 
 export const App: React.FC = () => {
+  const blocked = useLandscape();
+  const blockedRef = useRef(blocked);
+  blockedRef.current = blocked;
+  const pickupRemaining = useRef(0);
   const uiRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<HTMLCanvasElement | null>(null);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
@@ -294,7 +305,7 @@ export const App: React.FC = () => {
     if (sceneStateRef.current === 'flight' && m) {
       if (m.mode === 'crew' && crewLatestRef.current) return crewLatestRef.current.rules.map;
       if (m.mode === 'story' && m.level) return m.level.map;
-      if (m.mode === 'skirmish' && m.skirmishConfig) return m.skirmishConfig.map;
+      if (m.skirmishConfig) return m.skirmishConfig.map;
       if (m.mode === 'endless' && m.flightRegion !== undefined) return m.flightRegion;
       if (m.mode === 'timetrial') return m.timeTrialCourse === 'glacier' ? 1 : 0;
     }
@@ -308,7 +319,7 @@ export const App: React.FC = () => {
         return crewLatestRef.current.rules.night ? 'night' : 'day';
       }
       if (m.mode === 'story' && m.level) return m.level.atmosphere;
-      if (m.mode === 'skirmish' && m.skirmishConfig) return m.skirmishConfig.atmosphere;
+      if (m.skirmishConfig) return m.skirmishConfig.atmosphere;
     }
     return settingsRef.current.atmosphere;
   }, []);
@@ -325,6 +336,8 @@ export const App: React.FC = () => {
       }
     ) => {
       if (!rendererRef.current) return;
+      pickupRemaining.current = modalRef.current === 'debrief' && missionRef.current?.mode === mode &&
+        flightRef.current.death > 0 ? RETRY_SECONDS : 0;
       setModal(null);
       if (mode !== 'crew') crewRef.current?.disconnect();
       activateAudio();
@@ -335,7 +348,7 @@ export const App: React.FC = () => {
           ? crewLatestRef.current.rules.map
           : mode === 'story' && lvl
             ? lvl.map
-            : mode === 'skirmish' && opts?.skirmish
+            : (mode === 'skirmish' || mode === 'powers') && opts?.skirmish
               ? opts.skirmish.map
               : mode === 'timetrial'
                 ? opts?.timeTrialCourse === 'glacier'
@@ -358,7 +371,7 @@ export const App: React.FC = () => {
         position = [VOLCANO.x, VOLCANO.tunnelAltitude, VOLCANO.z - 436];
       } else if (opts?.glacier || opts?.timeTrialCourse === 'glacier') {
         position = [GLACIER_VAULT.x, GLACIER_VAULT.tunnelAltitude, GLACIER_VAULT.z - 420];
-      } else if (mode === 'skirmish') {
+      } else if (mode === 'skirmish' || mode === 'powers') {
         position = map === 0 ? [0, 690, -680] : [-420, 690, -640];
       } else {
         position = map === 0 ? [0, 560, -1040] : [-290, 580, -1050];
@@ -513,17 +526,18 @@ export const App: React.FC = () => {
   }, [launchMode, returnToHangar, showToast]);
 
   useEffect(()=>{
-    if (!modal) return;
+    if (!modal && !blocked) return;
     pointerRef.current=null;
     keysRef.current.clear();
     pressedRef.current.clear();
     rollQueuedRef.current=false;
     stick.current=[0,0];
-  },[modal]);
+  },[modal,blocked]);
 
   // Input listeners (customizable keys + mouse-aim + pointer + failed debrief Space retry)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (blockedRef.current) return;
       const targetEl = e.target as HTMLElement | null;
       const isTyping = Boolean(
         targetEl &&
@@ -597,7 +611,7 @@ export const App: React.FC = () => {
       rollQueuedRef.current = false;
     };
     const onPointerDown = (e: PointerEvent) => {
-      if (modalRef.current || sceneStateRef.current !== 'flight' || e.pointerType !== 'mouse') return;
+      if (blockedRef.current || modalRef.current || sceneStateRef.current !== 'flight' || e.pointerType !== 'mouse') return;
       if (e.target instanceof Element && e.target.closest('button,#minimap')) return;
       if (e.button === 0) keysRef.current.add('mouse-fire');
       if (e.button === 2) pressedRef.current.add('rocket');
@@ -607,7 +621,7 @@ export const App: React.FC = () => {
     };
     const onPointerMove = (e: PointerEvent) => {
       if (
-        sceneStateRef.current === 'flight' && !modalRef.current &&
+        !blockedRef.current && sceneStateRef.current === 'flight' && !modalRef.current &&
         (settingsRef.current.pointer || settingsRef.current.mouseAim) &&
         e.pointerType === 'mouse'
       ) {
@@ -660,6 +674,7 @@ export const App: React.FC = () => {
 
     let rafId = 0;
     let lastTime: number | undefined;
+    let lastRescue = -1;
     const autoResolution = new FlightResolution();
     let accumulator = 0;
     let crewAccumulator = 0;
@@ -784,6 +799,11 @@ export const App: React.FC = () => {
 
     const frame = (timestamp: number) => {
       rafId = requestAnimationFrame(frame);
+      if (blockedRef.current) {
+        lastTime = undefined;
+        audioRef.current?.update(null, false, settingsRef.current, {hasLock:false, inCombat:false, jammed:false, agl:100});
+        return;
+      }
       const composing = modalRef.current === 'photo';
       const inHangar = sceneStateRef.current === 'hangar';
       if (!composing && modalRef.current && lastTime !== undefined && timestamp - lastTime < 48) return;
@@ -801,6 +821,7 @@ export const App: React.FC = () => {
       let objects: RenderObject[] = [];
       const allTrails: RenderTrail[] = [];
       let cockpitOpacity = 0;
+      let rescueProgress: number | null = null;
       let aglClearance = 100;
 
       if (sceneStateRef.current === 'flight' && missionRef.current) {
@@ -808,7 +829,15 @@ export const App: React.FC = () => {
         const f = flightRef.current;
         const lockView = { cockpit: viewRef.current === 1, aspect: clamp(innerWidth / innerHeight, 0.4, 3) };
 
-        if (!modalRef.current && trialReady.current>0) {
+        // In single-life modes, hold under the canopy until the player retries.
+        if (pickupRemaining.current > 0) {
+          if (!modalRef.current) pickupRemaining.current = Math.max(0, pickupRemaining.current - dt);
+        } else if (m.phase === 'failed' && f.death > 0) {
+          if (!modalRef.current) {
+            f.death = Math.max(RETRY_SECONDS, f.death - dt);
+            if (f.death <= RETRY_SECONDS) setModal('debrief');
+          }
+        } else if (!modalRef.current && trialReady.current>0) {
           const previous = Math.ceil(trialReady.current/.8);
           trialReady.current = Math.max(0,trialReady.current-dt);
           const next = Math.ceil(trialReady.current/.8);
@@ -835,6 +864,12 @@ export const App: React.FC = () => {
               const synced = crewSyncedRef.current;
               if (synced !== snap) {
                 const prior = synced?.pilots.find((p) => p.id === own.id);
+                if (prior && own.deaths === prior.deaths && !own.flight.death) {
+                  const audio = audioRef.current;
+                  if (own.arms.heat > prior.arms.heat) audio?.feedback('gun',settingsRef.current);
+                  if (own.arms.missiles < prior.arms.missiles) audio?.feedback('missile',settingsRef.current);
+                  if (own.arms.rockets < prior.arms.rockets) audio?.feedback('rocket',settingsRef.current);
+                }
                 if (prior && own.hits > prior.hits) {
                   m.hitMarker = 0.22;
                   audioRef.current?.feedback('hit', settingsRef.current);
@@ -949,6 +984,7 @@ export const App: React.FC = () => {
                 if (ev.firedFlare) aud.feedback('flare', settingsRef.current);
                 if (ev.hitEnemy || ev.hitPlayer) aud.feedback('hit', settingsRef.current);
                 if (ev.killedEnemy) aud.feedback('kill', settingsRef.current);
+                if (ev.power) aud.playSample('pass', settingsRef.current, 1.45, .78);
                 if (ev.ringPassed) aud.feedback('ring', settingsRef.current);
                 if (ev.rearmed) aud.feedback('restored', settingsRef.current);
                 if (!warningBefore && missileWarning(m, f)) aud.feedback('incoming', settingsRef.current);
@@ -997,7 +1033,7 @@ export const App: React.FC = () => {
                     });
                   }
                 }
-                setModal('debrief');
+                if (!(m.phase === 'failed' && f.death > 0)) setModal('debrief');
                 accumulator = 0;
                 break;
               }
@@ -1043,9 +1079,24 @@ export const App: React.FC = () => {
 
         // Collect render objects (player, allies, enemies, ground structures, rings, shots, effects)
         if (pose.death <= 0 && view.exteriorOpacity > 0) {
-          objects.push({...pose,opacity:view.exteriorOpacity,livery:settingsRef.current.liveries[pose.type]});
+          objects.push({
+            ...pose,
+            opacity: view.exteriorOpacity * (pose.powers?.cloak ? .24 : 1),
+            cloaked: Boolean(pose.powers?.cloak),
+            tint: pose.powers?.shield ? POWERS.shield.tint : undefined,
+            boost: pose.powers?.turbo && pose.boost > .5 ? 2.65 : pose.boost,
+            livery: settingsRef.current.liveries[pose.type],
+          });
         }
         objects.push(...m.allies, ...m.enemies, ...m.shots, ...m.effects);
+
+        if (!composing && m.powerGates) {
+          for (const gate of m.powerGates) {
+            if (gate.readyAt > m.time) continue;
+            objects.push({kind:'ring',pos:gate.pos,yaw:gate.yaw,tint:POWERS[gate.power].tint,
+              scale:gate.radius/28,size:4.6});
+          }
+        }
 
         // 3D Central Volcano Refuel & Rearm Beacon (all maps & modes)
         if (!composing && m.mode !== 'timetrial') objects.push({
@@ -1096,7 +1147,7 @@ export const App: React.FC = () => {
         }
 
         // Fade the player contrails with the exterior jet during the canopy handoff.
-        if (view.exteriorOpacity > 0) {
+        if (view.exteriorOpacity > 0 && !pose.powers?.cloak) {
           if (pose.death <= 0 && trailRef.current.length >= 1) {
             const liveTips = wingtipPositions(pose.pos, pose.type, pose.yaw, pose.pitch, pose.roll);
             allTrails.push({
@@ -1116,6 +1167,22 @@ export const App: React.FC = () => {
           }
         }
 
+        if (f.death > 0 || pickupRemaining.current > 0) {
+          const crew = m.mode === 'crew';
+          const duration = crew ? CREW_RESCUE_SECONDS : RESCUE_DURATION;
+          const elapsed = crew ? Math.max(0, (timestamp - crewReceivedRef.current)/1000) : 0;
+          rescueProgress = clamp(1 - ((pickupRemaining.current || f.death) - elapsed)/duration, 0, 1);
+          const shot = rescueShot(f, curMap, innerWidth / innerHeight, rescueProgress,
+            settingsRef.current.liveries[f.type] ?? 0, reducedMotion.matches);
+          camera = cameraAt(shot.eye, shot.target, 0, shot.fov);
+          objects = shot.items;
+          allTrails.length = 0;
+          cockpitOpacity = 0;
+          if (lastRescue < 0) audioRef.current?.feedback('boom', settingsRef.current);
+          if (lastRescue < .55 && rescueProgress >= .55) audioRef.current?.playSample('pass', settingsRef.current);
+        }
+        lastRescue = rescueProgress ?? -1;
+
         // Clearance calculation
         let ground = Math.max(10, height(pose.pos[0], pose.pos[2], curMap));
         if (ground > pose.pos[1] && !solidAt(pose.pos[0], pose.pos[1], pose.pos[2], curMap)) {
@@ -1131,6 +1198,8 @@ export const App: React.FC = () => {
           const objText =
             m.mode === 'story' && m.level
               ? `CH ${String(m.level.id).padStart(2, '0')} · ${m.level.title.toUpperCase()} — ${m.level.objectiveLabel}`
+              : m.mode === 'powers'
+                ? 'WAVE ' + m.wave + '/' + m.maxWaves + ' · HOSTILES ' + m.enemies.length
               : m.mode === 'skirmish'
                 ? `SKIRMISH ${m.skirmishConfig?.preset.toUpperCase()} · HOSTILES ${m.enemies.length}`
                 : m.mode === 'timetrial'
@@ -1152,7 +1221,9 @@ export const App: React.FC = () => {
             altPct: clamp((f.pos[1] / 920) * 100, 0, 100),
             hull: Math.round(f.hull),
             maxHull: f.maxHull,
-            dead: f.death > 0,
+            dead: rescueProgress !== null,
+            rescue: rescueProgress ?? undefined,
+            powers: f.powers && {...f.powers},
             stalling: f.stalling,
             fuelPct: Math.round(fuelRatio * 100),
             fuelBurnRate: f.fuelBurnRate,
@@ -1170,7 +1241,9 @@ export const App: React.FC = () => {
             missileAlert:
               (m.mode === 'crew' ? Boolean(m.incoming) : missileWarning(m, f)) && f.death <= 0,
             objective: objText,
-            radio: m.message,
+            radio: m.pickup && f.powers?.[m.pickup.power] && m.time - m.pickup.at < 2
+              ? POWERS[m.pickup.power].name.toUpperCase() + ' • ' + POWER_DURATION + ' SECONDS'
+              : m.message,
             phase: m.phase,
             chosenRelay: m.chosenRelay,
             killFeed: [...m.killFeed],
@@ -1269,7 +1342,7 @@ export const App: React.FC = () => {
         ctx.stroke();
       }
 
-      if (pose && missionRef.current && !composing) {
+      if (pose && missionRef.current && !composing && rescueProgress === null) {
         // A fixed virtual HUD keeps the reticle and labels readable at all render scales.
         const hudScale = clamp(innerHeight / 500, 1, 1.85) * overlayScale;
         ctx.save();
@@ -1315,7 +1388,7 @@ export const App: React.FC = () => {
       }
 
       audioRef.current?.update(
-        sceneStateRef.current === 'flight' ? flightRef.current : null,
+        sceneStateRef.current === 'flight' && rescueProgress === null ? flightRef.current : null,
         sceneStateRef.current === 'flight' && !modalRef.current,
         settingsRef.current,
         {
@@ -1344,7 +1417,8 @@ export const App: React.FC = () => {
   const currentMapSpec = maps[settings.map] ?? maps[0];
 
   return (
-    <div ref={uiRef}>
+    <>
+    <div ref={uiRef} inert={blocked} aria-hidden={blocked || undefined} onPointerDownCapture={activateAudio}>
       {scene === 'hangar' && <div className="alpine" aria-hidden="true"/>}
       <canvas id="scene" ref={sceneRef} aria-label="Flight world" />
       <canvas id="overlay" ref={overlayRef} aria-hidden="true" />
@@ -1375,7 +1449,7 @@ export const App: React.FC = () => {
           atmosphere={settings.atmosphere}
           inactive={loading || Boolean(modal)}
           open={panel=>{
-            if (panel === 'skirmish') setSkirmishCfg(prev=>({...prev,map:settings.map,atmosphere:settings.atmosphere}));
+            if (panel === 'skirmish' || panel === 'powers') setSkirmishCfg(prev=>({...prev,map:settings.map,atmosphere:settings.atmosphere}));
             setModal(panel);
           }}
           launch={launchMode}
@@ -1383,7 +1457,7 @@ export const App: React.FC = () => {
       )}
 
       {scene === 'flight' && (
-        <section id="hud" hidden={modal==='photo'} inert={Boolean(modal)}>
+        <section id="hud" className={hud.dead ? 'rescuing' : undefined} hidden={modal==='photo'} inert={Boolean(modal)}>
           <div className="hud-top">
             <div className="brand">
               LEGENDS <span>OF</span> JETS
@@ -1392,6 +1466,7 @@ export const App: React.FC = () => {
               </small>
             </div>
             <div className="hud-actions">
+              <FullscreenButton notify={showToast} />
               <button
                 aria-expanded={mapVisible}
                 onClick={() => setMapVisible((v) => !v)}
@@ -1593,11 +1668,21 @@ export const App: React.FC = () => {
             ? buildFlightHelpText(settings, hasGamepad).split(' · ').slice(0,5).join(' · ')
             : buildFlightHelpText(settings, hasGamepad)}</div>
 
-          {hud.dead && (
-            <div id="respawn">
-              <span>RELAUNCHING</span>
-              <strong>Back in the sky.</strong>
-              <p>Stabilizing aircraft above your last coordinates.</p>
+          {hud.powers && <div className="power-hud">
+            {POWER_NAMES.map(key => {
+              const remaining = hud.powers?.[key] ?? 0;
+              if (!remaining) return null;
+              return <div key={key} style={{color:POWERS[key].color}}>
+                {POWERS[key].name} <b>{(Math.ceil(remaining * 10)/10).toFixed(1)}s</b>
+                <i style={{transform:'scaleX(' + remaining/POWER_DURATION + ')'}}/>
+              </div>;
+            })}
+          </div>}
+          {hud.rescue !== undefined && (
+            <div id="respawn" role="status">
+              <span>PILOT RECOVERY</span>
+              <strong>{hud.rescue < .21 ? 'Ejecting' : hud.rescue < .54 ? 'Canopy open' :
+                hud.rescue < .81 ? 'Recovery jet inbound' : 'Strap in'}</strong>
             </div>
           )}
 
@@ -1777,14 +1862,21 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {modal === 'skirmish' && (
+      {(modal === 'skirmish' || modal === 'powers') && (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
             <button className="close-btn" aria-label="Close dialog" onClick={() => setModal(null)}>
               ×
             </button>
-            <span className="eyebrow">OFFLINE DOGFIGHT VS SMART BOTS</span>
-            <h2>Skirmish Setup</h2>
+            <span className="eyebrow">{modal === 'powers' ? 'THREE WAVES • WEAPONS RELOAD EACH WAVE' : 'OFFLINE DOGFIGHT VS SMART BOTS'}</span>
+            <h2>{modal === 'powers' ? 'Superpowers' : 'Skirmish Setup'}</h2>
+            {modal === 'powers' && <div className="power-guide">
+              <p>Fly through a hoop for seven seconds of power. Combine different colors.</p>
+              {POWER_NAMES.map(key => <div key={key}>
+                <b style={{color:POWERS[key].color}}>{POWERS[key].name}</b>
+                <span>{POWERS[key].hint}</span>
+              </div>)}
+            </div>}
             <div className="row">
               <label>Matchup</label>
               <div className="segmented">
@@ -1802,9 +1894,10 @@ export const App: React.FC = () => {
             <div className="row">
               <label>Bot Difficulty</label>
               <div className="segmented">
-                {(['standard', 'veteran', 'ace'] as BotDifficulty[]).map((d) => (
+                {(Object.keys(DIFFICULTY_LABELS) as BotDifficulty[]).map((d) => (
                   <button
                     key={d}
+                    aria-pressed={skirmishCfg.difficulty === d}
                     className={skirmishCfg.difficulty === d ? 'active' : ''}
                     onClick={() => setSkirmishCfg({ ...skirmishCfg, difficulty: d })}
                   >
@@ -1841,8 +1934,8 @@ export const App: React.FC = () => {
                 ))}
               </div>
             </div>
-            <button className="primary" onClick={() => launchMode('skirmish', { skirmish: skirmishCfg })}>
-              Launch Skirmish
+            <button className="primary start-dogfight" onClick={() => launchMode(modal, { skirmish: skirmishCfg })}>
+              Launch {modal === 'powers' ? 'Superpowers' : 'Skirmish'}
             </button>
           </div>
         </div>
@@ -2086,5 +2179,7 @@ export const App: React.FC = () => {
         </div>
       )}
     </div>
+    {blocked && <RotateScreen online={scene === 'flight' && missionRef.current?.mode === 'crew'} />}
+    </>
   );
 };

@@ -16,7 +16,9 @@ Drag the aircraft to inspect it. Use the arrows to cycle through your unlocked f
 
 - Select a mode and choose **Play**. The campaign opens at your first unfinished mission.
 - For a first flight, try **Time Trials → Skyline Sprint**. Fly through ten gold gates above Ember Canyon. White gates show upcoming turns. Each split compares against the corresponding checkpoint in your fastest completed run.
+- On phones, turn to landscape and tap the fullscreen icon in the hangar or flight HUD. If the browser blocks fullscreen, try adding the game to your home screen. Returning to portrait pauses solo play. Online Crew matches keep running.
 - On touchscreens, drag the left stick to steer. The right buttons support simultaneous input.
+- Turn up effects in Settings for sampled cannon bursts, missile launches, rocket fire and jet flybys. The offline build includes the audio files.
 - In a solo session, press **Escape** or **Pause** for restart and **Photo mode**. Drag to orbit, adjust zoom and tilt, and choose **Save PNG** for a frame without the HUD. The flight stays paused when you leave photo mode.
 - New pilots start with **Auto** render detail. It adjusts the 3D buffer between 640 and 1920 pixels wide, within display limits. The HUD renders separately. Existing manual preferences are kept.
 
@@ -49,11 +51,12 @@ Drag the aircraft to inspect it. Use the arrows to cycle through your unlocked f
 
 ### Game Modes
 * **30-Level Campaign (5 Acts)**: *Act I: Dead Air*, *Act II: Northern Crossing*, *Act III: Scorched Horizon*, *Act IV: Arctic Siege*, and *Act V: Legends of the Sky* — spanning 11 mission archetypes including canyon dogfights, Ridge Station defense, tunnel runs, low-ceiling stealth, convoy escort extraction, SEAD ground strikes, relay blitz, survival waves, and 5 distinct Ace Boss encounters (`CINDER-1`, `GLACIER-1`, `PYRE`, `SUBZERO`, `SOVEREIGN`).
-* **Bot Skirmish**: Configurable `1v1`, `1v3`, `2v2`, and `3v3` skirmishes against Standard, Veteran, or Ace AI across both maps and 5 atmosphere presets (`day`, `golden`, `night`, `storm`, `aurora`).
+* **Bot Skirmish** supports `1v1`, `1v3`, `2v2`, and `3v3` on both maps in five weather and lighting presets. Choose Easy, Medium, Hard or Legend. Legend pilots lead their shots, pursue your tail and break away from incoming missiles.
+* **Superpowers** uses the same matchups across three waves. Fly through cyan hoops for Turbo, purple for Invisibility or gold for Immortality. Each lasts seven seconds. Different powers stack and each hoop recharges in 14 seconds. Weapons reload between waves. Invisibility breaks missile guidance and hides you from bots. Immortality absorbs hits and protects against terrain collisions.
 * **Ring Time Trials**: Skyline Sprint and two 8-ring precision circuits through Ashmouth Caldera and Glacier Vault, with personal bests and split times.
 * **Endless Wave Survival**: Escalating hostile waves with mid-air rearm rings and the central volcano depot.
 * **Free Flight (*Endless*)**: Open exploration and practice across both maps.
-* **Instant Mission Retry**: Failed sorties in Campaign, Time Trial, or Survival transition directly to debrief with one-click or `Space` instant relaunch.
+* **Pilot recovery** shows the ejection, parachute and midair pickup. After a crash in Campaign, Time Trials or Survival, choose Retry or press `Space` to start a fresh run. Free Flight, Skirmish and Superpowers return you to the same sortie with brief spawn protection.
 * **Crew Multiplayer**: Authoritative server simulation (`server/sim/*`) synced across terrain, `[0, 0]` volcano tunnels, all 5 airframes, fuel/refuel, and rockets over WebSockets / Cloudflare Durable Objects.
 
 ---

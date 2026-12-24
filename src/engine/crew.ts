@@ -1,4 +1,4 @@
-import type { ControlInput, FlightState, Vec3, WeaponsState } from './types';
+import type { BotDifficulty, ControlInput, FlightState, Vec3, WeaponsState } from './types';
 import type { LockView } from '../../shared/combat-rules.js';
 
 const api = '/api/crew/';
@@ -8,7 +8,7 @@ export interface CrewRules {
   seats: 2 | 4;
   mode: 'duel' | 'bots';
   seconds: 180 | 300;
-  difficulty: 'standard' | 'veteran' | 'ace';
+  difficulty: BotDifficulty;
   map: 0 | 1;
   night: boolean;
 }

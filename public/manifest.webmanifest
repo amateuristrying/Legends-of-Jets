@@ -1,0 +1,9 @@
+{
+  "name": "Legends of Jets",
+  "short_name": "Jets",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#081728",
+  "theme_color": "#081728"
+}

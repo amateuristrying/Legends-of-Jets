@@ -41,6 +41,10 @@ test('Endless stays empty even after prolonged play', () => {
 
 test('duel and bot lobbies enforce supported options and form the right teams', () => {
   assert.deepEqual(validateRules(config), config);
+  const legend = { ...config, mode: 'bots', difficulty: 'legend' };
+  assert.deepEqual(validateRules(legend), legend);
+  assert.equal(validateRules({ ...legend, difficulty: 'unknown' }), null);
+  assert.equal(validateRules({ ...legend, difficulty: 'constructor' }), null);
   assert.equal(validateRules({ ...config, seconds: 120 }), null);
   assert.equal(validateRules({ ...config, seats: 3 }), null);
   const members = [...pilots, { id: 'third', name: 'Third', plane: 3 }, { id: 'fourth', name: 'Fourth', plane: 4 }];
@@ -108,6 +112,23 @@ test('authoritative hits score one point and the timed result reflects the winni
   assert.deepEqual(result.score, [1, 0]);
   assert.equal(result.remaining, 0);
   assert.equal(JSON.stringify(result).includes('lastInput'), false);
+});
+
+test('Legend Crew bots turn across inbound missiles under boost', () => {
+  const match = init({ mode: 'bots', difficulty: 'legend' });
+  const bot = match.pilots.find(p => p.bot);
+  bot.spawnShield = 0;
+  bot.flight.pos = [0, 720, -300];
+  bot.flight.yaw = 0;
+  match.shots.push({
+    kind: 'missile', owner: match.pilots[0], target: bot.flight,
+    pos: [0, 720, -500], velocity: [0, 0, 340], life: 2,
+  });
+  tickMatch(match, 25);
+  assert.equal(Math.abs(bot.input.turn), 1);
+  assert.equal(bot.input.boost, true);
+  assert.equal(bot.input.brake, false);
+  assert.ok(bot.input.pitch > 0);
 });
 
 test('Ace bots engage a live opponent with missiles and suppress friendly fire', () => {

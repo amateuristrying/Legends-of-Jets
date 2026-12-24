@@ -1,4 +1,4 @@
-import { BOT_HULL, CANNON_DAMAGE, MISSILE_DAMAGE, createRearmRings, hitSegment, rearmThroughRing } from '../shared/combat-rules.js';
+import { BOT_HULL, CREW_RESCUE_SECONDS, CANNON_DAMAGE, MISSILE_DAMAGE, createRearmRings, hitSegment, rearmThroughRing } from '../shared/combat-rules.js';
 import {
   add,
   CENTRAL_REFUEL_RADIUS,
@@ -35,12 +35,13 @@ const IDLE = {
 const DIFFICULTY = {
   standard: { reaction: 0.29, turn: 0.87, aim: 0.984, burst: 0.55, rest: 0.72, missiles: false, flare: false },
   veteran: { reaction: 0.14, turn: 0.98, aim: 0.976, burst: 1.0, rest: 0.52, missiles: true, flare: true },
+  legend: { reaction: 0.025, turn: 1, aim: 0.958, burst: 1.6, rest: 0.24, missiles: true, flare: true },
   ace: { reaction: 0.054, turn: 1, aim: 0.961, burst: 1.32, rest: 0.38, missiles: true, flare: true },
 };
 
 export function validateRules(raw) {
   if (!raw || ![2, 4].includes(raw.seats) || ![180, 300].includes(raw.seconds) ||
-      !['duel', 'bots'].includes(raw.mode) || !['standard', 'veteran', 'ace'].includes(raw.difficulty) ||
+      !['duel', 'bots'].includes(raw.mode) || typeof raw.difficulty !== 'string' || !Object.hasOwn(DIFFICULTY,raw.difficulty) ||
       ![0, 1].includes(raw.map) || typeof raw.night !== 'boolean') return null;
   const { seats, seconds, mode, difficulty, map, night } = raw;
   return { seats, seconds, mode, difficulty, map, night };
@@ -173,6 +174,7 @@ function decideBot(match, pilot, dt) {
   pilot.reaction = bot.reaction;
   const own = pilot.flight;
   const target = closestOpponent(match, pilot);
+  const legend = match.rules.difficulty === 'legend';
   const inbound = match.shots.some(shot => shot.target === own && separation(shot.pos, own.pos) < 330);
   const boundary = Math.hypot(own.pos[0] - ARENA_CENTER[0], own.pos[2] - ARENA_CENTER[2]);
   const ahead = add(own.pos, scale(forward(own.yaw), 135));
@@ -184,6 +186,11 @@ function decideBot(match, pilot, dt) {
     goal = add(goal, scale(forward(target.flight.yaw, target.flight.pitch), target.flight.speed * lead));
   }
   if (!target || retreat) goal = [ARENA_CENTER[0], Math.max(550, terrain + 160), ARENA_CENTER[2]];
+  if (legend && inbound && !retreat) {
+    // Defend across the missile's path, then resume pursuit.
+    const side = pilot.slot % 2 ? 1 : -1;
+    goal = add(own.pos, scale(forward(own.yaw + side * 1.25, 0.37), 340));
+  }
   const delta = sub(goal, own.pos);
   const heading = Math.atan2(delta[0], delta[2]) - own.yaw;
   const turn = Math.atan2(Math.sin(heading), Math.cos(heading));
@@ -196,10 +203,10 @@ function decideBot(match, pilot, dt) {
   pilot.input = {
     turn: clamp(turn * 2.8, -bot.turn, bot.turn),
     pitch: tooLow ? 0.85 : clamp(Math.atan2(delta[1], Math.hypot(delta[0], delta[2])) * 1.45, -0.66, 0.72),
-    boost: (distance > 390 && Math.abs(turn) < 0.4) || (inbound && match.rules.difficulty === 'ace'),
-    brake: Math.abs(turn) > 1.05 && distance < 420,
+    boost: (distance > 390 && Math.abs(turn) < 0.4) || (inbound && (legend || match.rules.difficulty === 'ace')),
+    brake: !(legend && inbound) && Math.abs(turn) > 1.05 && distance < 420,
     roll: false,
-    fire: !retreat && firing && distance < 660 && aim > bot.aim && pilot.armory.arms.heat < 0.9,
+    fire: !retreat && firing && distance < (legend ? 810 : 660) && aim > bot.aim && pilot.armory.arms.heat < 0.9,
     missile: !retreat && bot.missiles && distance > 125 && distance < 630 * stealth && aim > 0.972 && !tooLow,
     rocket: false,
     flare: bot.flare && inbound,
@@ -209,7 +216,7 @@ function decideBot(match, pilot, dt) {
 
 function defeat(match, pilot, killer, cause) {
   pilot.flight.hull = 0;
-  pilot.flight.death = 1.45;
+  pilot.flight.death = CREW_RESCUE_SECONDS;
   pilot.deaths++;
   pilot.armory.target = null;
   pilot.armory.lockProgress = 0;

@@ -16,7 +16,17 @@ export type SoundCue =
   | 'pullup'
   | 'bingo';
 
+const samples = {
+  gun: new URL('../audio/cannon.wav', import.meta.url).href,
+  missile: new URL('../audio/launch.wav', import.meta.url).href,
+  pass: new URL('../audio/flyby.wav', import.meta.url).href,
+};
+type Sample = keyof typeof samples;
+
 export class TacticalAudio {
+  private clips = new Map<Sample, AudioBuffer>();
+  private effects: GainNode;
+  private lastGun = -1;
   context: AudioContext;
   noise: AudioBuffer;
   filter: BiquadFilterNode;
@@ -38,6 +48,22 @@ export class TacticalAudio {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     this.context = new AudioCtx();
     const ctx = this.context;
+
+    // Keep transients clear of the continuous engine bed, even during a burst.
+    this.effects = ctx.createGain();
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.value = -14;
+    compressor.ratio.value = 4;
+    compressor.attack.value = .003;
+    compressor.release.value = .13;
+    this.effects.connect(compressor).connect(ctx.destination);
+    for (const key of Object.keys(samples) as Sample[]) {
+      fetch(samples[key]).then(res => {
+        if (!res.ok) throw Error(res.statusText);
+        return res.arrayBuffer();
+      }).then(data => ctx.decodeAudioData(data)).then(buffer => this.clips.set(key, buffer))
+        .catch(() => {}); // The existing cues remain usable while loading or offline.
+    }
 
     // White noise buffer for jet roar & explosions
     const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
@@ -122,10 +148,32 @@ export class TacticalAudio {
     }, 240);
   }
 
+  playSample(key: Sample, settings: GameSettings, rate = 1, gain = 1): boolean {
+    const buffer = this.clips.get(key);
+    const ctx = this.context;
+    if (!buffer || ctx.state !== 'running' || !settings.sound) return false;
+    const source = ctx.createBufferSource();
+    const trim = ctx.createGain();
+    source.buffer = buffer;
+    source.playbackRate.value = rate;
+    trim.gain.value = gain;
+    source.connect(trim).connect(this.effects);
+    source.start();
+    return true;
+  }
+
   feedback(kind: SoundCue, settings: GameSettings): void {
     const ctx = this.context;
     const now = ctx.currentTime;
     if (ctx.state !== 'running' || !settings.sound) return;
+
+    if (kind === 'gun') {
+      if (now - this.lastGun < .045) return;
+      this.lastGun = now;
+      if (this.playSample('gun', settings, .93 + Math.random() * .12, 1.22)) return;
+    }
+    if (kind === 'missile' && this.playSample('missile', settings, .98, 1.15)) return;
+    if (kind === 'rocket' && this.playSample('missile', settings, 1.39, .85)) return;
 
     const cues: Record<SoundCue, [number, number, number, 'noise' | OscillatorType]> = {
       gun: [1250, 0.07, 0.14, 'noise'],
@@ -189,6 +237,7 @@ export class TacticalAudio {
     }
   ): void {
     const now = this.context.currentTime;
+    this.effects.gain.setTargetAtTime(playing && settings.sound ? settings.volume : 0, now, .017);
     this.jammed = opts.jammed;
     this.intensity = opts.inCombat ? 1 : 0.2;
 
@@ -216,7 +265,7 @@ export class TacticalAudio {
     const engineRunning = active && Boolean(flight) && !flight?.flameout;
     this.level.gain.setTargetAtTime(
       active && flight
-        ? settings.volume * (flight.flameout ? 0.08 : 0.3 + flight.boost * 0.36)
+        ? settings.volume * (flight.flameout ? 0.08 : 0.21 + flight.boost * 0.20)
         : 0,
       now,
       0.14

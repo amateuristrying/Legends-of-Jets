@@ -2,6 +2,7 @@ import type { BotDifficulty, FlightState, Vec3, WeaponsState } from '../src/engi
 
 export const BOT_HULL: Record<BotDifficulty, number>;
 export const DIFFICULTY_LABELS: Record<BotDifficulty, string>;
+export const CREW_RESCUE_SECONDS: number;
 export const CANNON_DAMAGE: number;
 export const CANNON_SPEED: number;
 export const MISSILE_DAMAGE: number;

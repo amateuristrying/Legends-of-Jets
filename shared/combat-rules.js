@@ -1,5 +1,6 @@
-export const BOT_HULL = { standard: 100, veteran: 125, ace: 150 };
-export const DIFFICULTY_LABELS = { standard: 'Easy', veteran: 'Medium', ace: 'Difficult' };
+export const BOT_HULL = { standard: 100, veteran: 125, ace: 150, legend: 175 };
+export const DIFFICULTY_LABELS = { standard: 'Easy', veteran: 'Medium', ace: 'Hard', legend: 'Legend' };
+export const CREW_RESCUE_SECONDS = 1.45;
 export const CANNON_DAMAGE = 20;
 export const CANNON_SPEED = 1020;
 export const MISSILE_DAMAGE = 80;

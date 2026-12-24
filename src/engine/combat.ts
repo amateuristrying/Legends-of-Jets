@@ -1,3 +1,4 @@
+import { RESCUE_DURATION } from './flight';
 import { BOT_HULL, CANNON_DAMAGE, CANNON_SPEED, MISSILE_DAMAGE, cannonLead, hitSegment, stepFlarePattern, trackLock, type LockView } from '../../shared/combat-rules.js';
 import type {
   AircraftEntity,
@@ -103,6 +104,15 @@ export const BOT_TUNING: Record<
     missileCooldown: 5.2,
     flareChance: 0.75,
     speedMult: 1.16,
+  },
+  legend: {
+    turnRate: 1.87,
+    gunAim: 0.965,
+    gunRange: 745,
+    missileChance: 1,
+    missileCooldown: 4.3,
+    flareChance: 0.88,
+    speedMult: 1.23,
   },
 };
 
@@ -468,7 +478,8 @@ export function stepAircraftAI(
         : undefined;
 
     let chosen: AircraftEntity | FlightState | GroundTarget = flight;
-    let bestD = flight.death > 0 ? Infinity : dist3(ac.pos, flight.pos);
+    const hidden = flight.death > 0 || !!flight.powers?.cloak || !!flight.spawnGuard;
+    let bestD = hidden ? Infinity : dist3(ac.pos, flight.pos);
     for (const ally of mission.allies) {
       if (ally.hp <= 0) continue;
       const d = dist3(ac.pos, ally.pos) * (ally.isEscortTarget ? 0.72 : 1.15);
@@ -484,7 +495,7 @@ export function stepAircraftAI(
       }
     }
 
-    liveTarget = chosen;
+    liveTarget = hidden && chosen === flight ? null : chosen;
     const offset = ac.index * 1.27 + mission.time * (0.26 + ac.index * 0.015);
     let orbit: Vec3 =
       mission.phase === 'ambush'
@@ -558,8 +569,27 @@ export function stepAircraftAI(
       }
     }
 
-    targetPos = add(chosen.pos, orbit);
-    if ('yaw' in chosen && 'speed' in chosen) {
+    if (!liveTarget) {
+      // Search on our own heading instead of tracking a hidden pilot.
+      targetPos = add(ac.pos, scale(forward(ac.yaw + 0.28, 0), 440));
+    } else if (ac.difficulty === 'legend' && 'yaw' in chosen) {
+      // Alternate a short tail chase with an offset intercept to avoid overshooting.
+      const range = dist3(chosen.pos, ac.pos);
+      const side = ac.index % 2 ? 1 : -1;
+      const ahead = forward(chosen.yaw, chosen.pitch);
+      const behind = dot(sub(ac.pos, chosen.pos), ahead) < 0;
+      const offset = behind && range < 380 ? -105 : 0;
+      targetPos = add(chosen.pos, scale(ahead, offset));
+      if (range > 420) targetPos = add(targetPos,scale(forward(chosen.yaw + Math.PI/2),side*66));
+      if (mission.shots.some(s => s.target === ac && s.kind === 'missile' && dist3(s.pos,ac.pos)<335)) {
+        targetPos = add(ac.pos,scale(forward(ac.yaw + 1.3 * side, .32),360));
+        turnMult = 1.18;
+        rollExtra = -side * .33;
+      }
+    } else {
+      targetPos = add(chosen.pos, orbit);
+    }
+    if (liveTarget && 'yaw' in chosen && 'speed' in chosen) {
       targetSpeed = chosen.speed;
       targetYaw = chosen.yaw;
       targetPitch = chosen.pitch;
@@ -590,7 +620,7 @@ export function stepAircraftAI(
       ? 118
       : 72
     : clamp(
-        (flight.speed * 0.72 + Math.hypot(delta[0], delta[1], delta[2]) * 0.22) *
+        ((!liveTarget || flight.powers?.cloak ? 110 : Math.min(220, flight.speed)) * 0.72 + Math.hypot(delta[0], delta[1], delta[2]) * 0.22) *
           tuning.speedMult *
           speedMultBonus,
         86,
@@ -618,7 +648,7 @@ export function stepAircraftAI(
         : tuning.flareChance;
     if (threat && Math.random() < flareRate * dt * 6) {
       ac.flareCooldown =
-        ac.bossProfile === 'volley' || ac.bossProfile === 'stealth' || ac.bossOverdrive ? 4.2 : 6.5;
+        ac.bossProfile === 'volley' || ac.bossProfile === 'stealth' || ac.bossOverdrive || ac.difficulty === 'legend' ? 4.2 : 6.5;
       threat.target = null;
       threat.life = Math.min(0.6, threat.life);
       spawnEffect(mission, 'flare', ac.pos, [0, -18, 0], 0.7, 5);
@@ -653,16 +683,21 @@ export function stepAircraftAI(
     ac.gunBurst =
       ac.bossProfile === 'razor' || ac.bossOverdrive
         ? 0.11
-        : ac.difficulty === 'ace'
+        : ac.difficulty === 'legend' ? 0.135 : ac.difficulty === 'ace'
           ? 0.16
           : 0.26;
+    const skilled = ac.difficulty === 'ace' || ac.difficulty === 'legend';
+    const intercept = skilled && 'yaw' in liveTarget
+      ? norm(add(sub(liveTarget.pos, ac.pos), scale(forward(liveTarget.yaw, liveTarget.pitch),
+          liveTarget.speed * range / 880 * (ac.difficulty === 'legend' ? 1 : .78))))
+      : toTarget;
     mission.shots.push({
       kind: ac.friendly ? 'tracer' : 'enemyTracer',
       pos: add(ac.pos, scale(forward(ac.yaw, ac.pitch), 14)),
-      velocity: scale(toTarget, 880),
+      velocity: scale(intercept, 880),
       life: 0.85,
       size: 2.5,
-      damage: ac.friendly ? 22 : ac.difficulty === 'ace' ? 12 : 8,
+      damage: ac.friendly ? 22 : skilled ? 12 : 8,
       ownerName: ac.name,
     });
   }
@@ -837,7 +872,7 @@ export function stepGroundTargets(
       }
       continue;
     }
-    if (gt.friendly || gt.kind !== 'aa' || flight.death > 0) continue;
+    if (gt.friendly || gt.kind !== 'aa' || flight.death > 0 || flight.powers?.cloak || flight.spawnGuard) continue;
     gt.fireCooldown -= dt;
     const range = dist3(gt.pos, flight.pos);
     if (gt.fireCooldown <= 0 && range < 780 && range > 60 && clearPath(gt.pos, flight.pos, map)) {
@@ -925,12 +960,18 @@ export function updateShots(
       }
       // Hit player
       if (!flight.death && hitSegment(flight.pos, prevPos, shot.pos, shot.kind === 'enemyMissile' ? 15 : 12)) {
+        if (flight.powers?.shield || flight.spawnGuard) {
+          shot.life = 0;
+          spawnEffect(mission, 'spark', shot.pos, [0,14,0], .22, 5);
+          continue;
+        }
         flight.hull = Math.max(0, flight.hull - shot.damage);
         mission.damageFlash = 0.35;
         mission.shake = Math.max(mission.shake, 0.3);
         hitPlayer = true;
         if (flight.hull <= 0) {
-          flight.death = 1.45;
+          flight.death = RESCUE_DURATION;
+          flight.powers = undefined;
           explosionBurst(mission, flight.pos, true);
           pushKillFeed(mission, `${shot.ownerName ?? 'HOSTILE'} ✕ YOU`, '#ff7d6e');
         } else {

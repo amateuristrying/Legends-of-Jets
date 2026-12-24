@@ -336,7 +336,7 @@ in vec3 normal,local,viewDir;
 flat in float material;
 out vec4 color;
 uniform vec3 paint,accent,lightDir;
-uniform float span,night,boost,clock,opacity,studio;
+uniform float span,night,boost,clock,opacity,studio,cloaked;
 uniform int atmo;
 float noise(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
 float seam(float x,float w) {
@@ -426,5 +426,7 @@ void main(){
     lit=mix(vec3(.22,.39,1.),vec3(1.,.49,.09),a)+pow(a,4.)*.72;
     if(noise(gl_FragCoord.xy+clock)>a*(.76+.21*sin(z*6.+clock*26.))*boost)discard;
   }
+  if (boost>1.1 && (m==11 || m==5)) lit=vec3(.12,.83,1.) + vec3(.68,.25,.14)*smoothstep(-16.,-10.7,z);
+  if (cloaked>.5) lit=mix(lit, vec3(.74,.44,1.),.58);
   color=vec4(lit,1.);
 }`;

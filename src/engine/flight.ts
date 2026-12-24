@@ -1,6 +1,8 @@
+import { POWER_NAMES } from './powers';
 import type { ControlInput, FlightModelMode, FlightState, Vec3 } from './types';
 import { add, clamp, forward, mix, planes, respawnPosition, scale, solidAt } from './world';
 
+export const RESCUE_DURATION = 3.6;
 export const SIM_STEP = 1 / 120;
 export const views = ['Chase', 'Cockpit'] as const;
 
@@ -27,6 +29,8 @@ export function newFlight(type: number, position: Vec3 = [0, 260, -680]): Flight
     stalling: false,
     gLoad: 1,
     death: 0,
+    powers: undefined,
+    spawnGuard: 0,
     recovered: false,
     hull: plane.hull,
     maxHull: plane.hull,
@@ -49,10 +53,18 @@ export function stepFlight(
     Object.assign(flight, fresh, {
       yaw: flight.yaw,
       recovered: true,
+      spawnGuard: 1.8,
     });
     return;
   }
 
+  if (flight.powers) {
+    for (const key of POWER_NAMES) {
+      const remaining = flight.powers[key] - dt;
+      flight.powers[key] = remaining < 1e-8 ? 0 : remaining;
+    }
+  }
+  if (flight.spawnGuard) flight.spawnGuard = Math.max(0, flight.spawnGuard - dt);
   const plane = planes[flight.type] ?? planes[0];
   const turnIn = clamp(input.turn ?? 0, -1, 1);
   const pitchIn = clamp(input.pitch ?? 0, -1, 1);
@@ -63,7 +75,8 @@ export function stepFlight(
   } else {
     flight.flameout = false;
   }
-  const boostWanted = !flight.flameout && Boolean(input.boost) && !brakeIn;
+  const turbo = !!flight.powers?.turbo && !flight.flameout && !brakeIn;
+  const boostWanted = !flight.flameout && (turbo || Boolean(input.boost)) && !brakeIn;
 
   flight.boost = approach(flight.boost, Number(boostWanted), 4.7, dt);
 
@@ -71,13 +84,13 @@ export function stepFlight(
     // Energy/gravity flight physics: dive accelerates, climb bleeds speed, hard turns bleed energy
     const throttleTarget = flight.flameout
       ? plane.speed * (brakeIn ? 0.22 : 0.34)
-      : plane.speed * (brakeIn ? 0.56 : 1 + flight.boost * 0.85);
+      : plane.speed * (turbo ? 2.52 : brakeIn ? 0.56 : 1 + flight.boost * 0.85);
     const gravityAccel = -Math.sin(flight.pitch) * 62;
     const turnDrag = Math.abs(flight.bank) * 18;
     const desiredSpeed = clamp(
       throttleTarget,
       plane.speed * (flight.flameout ? 0.22 : 0.44),
-      plane.speed * 2.15
+      plane.speed * (turbo ? 2.52 : 2.15)
     );
     flight.speed =
       approach(flight.speed, desiredSpeed, flight.flameout ? 0.75 : 1.85, dt) +
@@ -85,7 +98,7 @@ export function stepFlight(
     flight.speed = clamp(
       flight.speed,
       plane.speed * (flight.flameout ? 0.22 : 0.36),
-      plane.speed * 2.25
+      plane.speed * (turbo ? 2.66 : 2.25)
     );
 
     const stallThreshold = plane.speed * 0.52;
@@ -115,7 +128,7 @@ export function stepFlight(
     flight.gLoad = 1 + Math.abs(flight.bank) * 3.5;
     flight.speed = approach(
       flight.speed,
-      plane.speed * (brakeIn && !boostWanted ? 0.63 : 1 + flight.boost * 0.8),
+      plane.speed * (turbo ? 2.52 : brakeIn && !boostWanted ? 0.63 : 1 + flight.boost * 0.8),
       3.4,
       dt
     );
@@ -161,8 +174,15 @@ export function stepFlight(
   flight.pos[1] = Math.min(920, flight.pos[1]);
 
   if (solidAt(flight.pos[0], flight.pos[1], flight.pos[2], map, 4)) {
-    flight.hull = 0;
-    flight.death = 1.45;
+    if (flight.powers?.shield || flight.spawnGuard) {
+      flight.pos = respawnPosition(flight.pos, map);
+      flight.pitch = 0.45;
+      flight.bank *= 0.4;
+    } else {
+      flight.hull = 0;
+      flight.death = RESCUE_DURATION;
+      flight.powers = undefined;
+    }
   }
 }
 

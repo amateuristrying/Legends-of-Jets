@@ -1,3 +1,4 @@
+import { POWER_DURATION, powerGates, outOfRange, type Power } from './powers';
 import { createRearmRings, DIFFICULTY_LABELS, rearmThroughRing, type LockView } from '../../shared/combat-rules.js';
 import type {
   AircraftEntity,
@@ -62,7 +63,7 @@ export function gateYaw(rings: RingCheckpoint[], index: number): number {
 
 // Sweep the segment through the same plane used by the rendered gate.
 // Approaching the rim or flying alongside it does not count as a crossing.
-export function crossesGate(gate: RingCheckpoint, yaw: number, before: Vec3, after: Vec3): boolean {
+export function crossesGate(gate: Pick<RingCheckpoint, 'pos' | 'radius'>, yaw: number, before: Vec3, after: Vec3): boolean {
   const nx = Math.sin(yaw), nz = Math.cos(yaw);
   const side = (p: Vec3) => (p[0]-gate.pos[0])*nx + (p[2]-gate.pos[2])*nz;
   const a = side(before), b = side(after);
@@ -258,6 +259,35 @@ function spawnRearmRing(flight: FlightState, map: number): RingCheckpoint {
   return { id: 99, pos: [ahead[0], y, ahead[2]], radius: 58, passed: false, isRearm: true };
 }
 
+// Line up the next fight with the player's heading, leaving enough runway to pick a hoop.
+function startPowerWave(mission: MissionState, flight: FlightState, cfg: SkirmishConfig) {
+  const [team, count] = cfg.preset.split('v').map(Number);
+  const position = (distance: number, lateral: number, vertical: number): Vec3 => {
+    const front = forward(flight.yaw);
+    const point = add(add(flight.pos, scale(front,distance)), scale(forward(flight.yaw + Math.PI / 2), lateral));
+    point[1] = Math.max(height(point[0],point[2],cfg.map) + 130, clamp(point[1]+vertical,350,830));
+    return point;
+  };
+  mission.powerGates = powerGates(flight, cfg.map);
+  mission.allies = Array.from({length:team-1}, (_,i) => {
+    const wingman = createAircraft('wing-' + i, i ? 'VIPER-2' : 'KESTREL', i+1,
+      position(-60, i ? 95 : -95, 20), true, i, cfg.difficulty);
+    wingman.yaw = flight.yaw;
+    return wingman;
+  });
+  mission.enemies = spawnEnemyWave(flight,count,cfg.difficulty,mission.wave);
+  mission.enemies.forEach((enemy,i) => {
+    enemy.pos = position(2280+i*80, (i-(count-1)/2)*245, (i-1)*45);
+    enemy.yaw = flight.yaw + Math.PI;
+  });
+  mission.phaseTime = 0;
+  mission.arms = createWeapons(flight.type);
+  mission.shots = [];
+  mission.target = null;
+  mission.lockProgress = 0;
+  tell(mission, mission.wave === 1 ? 'PICK A HOOP • Fly through the center' : 'NEXT WAVE • Weapons reloaded');
+}
+
 export function createMission(
   mode: GameMode,
   flight: FlightState,
@@ -374,7 +404,7 @@ export function createMission(
     return base;
   }
 
-  if (mode === 'skirmish') {
+  if (mode === 'skirmish' || mode === 'powers') {
     const cfg: SkirmishConfig = opts?.skirmish ?? {
       map: 0,
       atmosphere: 'day',
@@ -383,6 +413,11 @@ export function createMission(
     };
     base.skirmishConfig = cfg;
     base.phase = 'combat';
+    if (mode === 'powers') {
+      base.maxWaves = 3;
+      startPowerWave(base, flight, cfg);
+      return base;
+    }
     const counts = { '1v1': [0, 1], '1v3': [0, 3], '2v2': [1, 2], '3v3': [2, 3] }[cfg.preset];
     for (let i = 0; i < counts[0]; i++) {
       base.allies.push(
@@ -497,6 +532,7 @@ export interface StepMissionEvents {
   airKillsDelta: number;
   groundKillsDelta: number;
   hitPlayer: boolean;
+  power?: Power;
   ringPassed: boolean;
   rearmed: boolean;
   phaseChanged: boolean;
@@ -527,7 +563,7 @@ export function stepMission(
   }
 
   // Player low-hull smoke VFX
-  if (flight.death <= 0 && flight.hull < flight.maxHull * 0.42 && Math.random() < dt * 18) {
+  if (flight.death <= 0 && !flight.powers?.cloak && flight.hull < flight.maxHull * 0.42 && Math.random() < dt * 18) {
     mission.effects.push({
       kind: flight.hull < flight.maxHull * 0.22 ? 'fire' : 'smoke',
       pos: [flight.pos[0], flight.pos[1], flight.pos[2]],
@@ -537,6 +573,26 @@ export function stepMission(
     });
   }
 
+  let power: Power | undefined;
+  if (mission.powerGates && mission.phase === 'combat' && !flight.death && !flight.recovered) {
+    if (outOfRange(mission.powerGates, flight)) mission.powerGates = powerGates(flight,map);
+    for (const gate of mission.powerGates) {
+      if (gate.readyAt > mission.time || !crossesGate(gate,gate.yaw,previousPos,flight.pos)) continue;
+      power = gate.power;
+      flight.powers ??= { turbo: 0, cloak: 0, shield: 0 };
+      flight.powers[power] = POWER_DURATION;
+      gate.readyAt = mission.time + 14;
+      mission.pickup = { power, at: mission.time };
+      // The timed pickup banner supersedes older damage and launch messages.
+      mission.message = '';
+      if (power === 'cloak') {
+        for (const shot of mission.shots) {
+          if (shot.target === flight) { shot.target = null; shot.decoyed = true; }
+        }
+      }
+      break;
+    }
+  }
   if (mission.phase === 'ambush') updateDeadAirAmbush(mission, flight);
 
   updateTargetLock(mission, flight, map, dt, lockView);
@@ -781,11 +837,16 @@ export function stepMission(
         }
       }
     }
-  } else if (mission.mode === 'skirmish' && mission.phase === 'combat') {
-    if (mission.enemies.length === 0) {
-      mission.phase = 'complete';
-      mission.rank = computeRank(mission.time, 120, hullRatio);
-      tell(mission, 'SKIRMISH VICTORY • All hostiles splashed');
+  } else if ((mission.mode === 'skirmish' || mission.mode === 'powers') && mission.phase === 'combat') {
+    if (!mission.enemies.length && flight.death <= 0) {
+      if (mission.mode === 'powers' && mission.wave < mission.maxWaves && mission.skirmishConfig) {
+        mission.wave++;
+        startPowerWave(mission, flight, mission.skirmishConfig);
+      } else {
+        mission.phase = 'complete';
+        mission.rank = computeRank(mission.time, 120, hullRatio);
+        tell(mission, mission.mode === 'powers' ? 'VICTORY • All three waves cleared' : 'SKIRMISH VICTORY • All hostiles splashed');
+      }
     }
   } else if (mission.mode === 'survival' && mission.phase === 'combat') {
     if (mission.enemies.length === 0) {
@@ -800,6 +861,7 @@ export function stepMission(
   }
 
   return {
+    power,
     ...wEvents,
     ...sEvents,
     ringPassed,

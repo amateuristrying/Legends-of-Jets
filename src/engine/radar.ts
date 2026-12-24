@@ -1,3 +1,4 @@
+import { POWERS } from './powers';
 import { cannonLead } from '../../shared/combat-rules.js';
 import type { FlightState, MissionState, Vec3 } from './types';
 import type { CameraState } from './renderer';
@@ -245,6 +246,15 @@ export class Radar {
       }
     }
 
+    for (const gate of mission.powerGates ?? []) {
+      if (gate.readyAt > mission.time) continue;
+      const [x,y] = screen(gate.pos);
+      ctx.strokeStyle = POWERS[gate.power].color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x,y,4,0,Math.PI*2);
+      ctx.stroke();
+    }
     // Aircraft blips
     for (const plane of [...mission.allies, ...mission.enemies]) {
       const [x, y] = screen(plane.pos);
@@ -320,7 +330,7 @@ export class Radar {
   }
 }
 
-function project(point: Vec3, camera: CameraState, width: number, height: number): [number, number] | null {
+export function project(point: Vec3, camera: CameraState, width: number, height: number): [number, number] | null {
   const relative = sub(point, camera.eye);
   const depth = dot(relative, camera.front);
   if (depth < 4) return null;
@@ -507,6 +517,31 @@ export function drawCombatHud(
     if (shot.kind === 'enemyMissile' && shot.target === flight) {
       drawEdgeArrow(ctx, shot.pos, camera, width, height, '#fff078', 'MSL');
     }
+  }
+
+  if (mission.powerGates) {
+    ctx.save();
+    ctx.font = 'bold 11px Archivo, sans-serif';
+    ctx.textAlign = 'center';
+    const labels: number[][] = [];
+    const gates = mission.powerGates.filter(g => g.readyAt <= mission.time)
+      .sort((a,b)=>dist3(a.pos,flight.pos)-dist3(b.pos,flight.pos));
+    for (const gate of gates) {
+      const d = dist3(gate.pos,flight.pos);
+      const pt = project([gate.pos[0],gate.pos[1]+gate.radius*1.15,gate.pos[2]],camera,width,height);
+      if (!pt || d > 770 || d < 110 || pt[0]<40 || pt[0]>width-40) continue;
+      const [x,y] = pt;
+      if(y<55 || y>height-50 || labels.some(([a,b])=>Math.abs(a-x)<105 && Math.abs(b-y)<32))continue;
+      labels.push(pt);
+      const power = POWERS[gate.power];
+      const label = power.name.toUpperCase();
+      const w = ctx.measureText(label).width+14;
+      ctx.fillStyle = '#07121fdf';
+      ctx.fillRect(x-w/2,y-11,w,21);
+      ctx.fillStyle = power.color;
+      ctx.fillText(label,x,y+4);
+    }
+    ctx.restore();
   }
 
   // Next checkpoint / rearm ring waypoint diamond

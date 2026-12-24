@@ -1,3 +1,4 @@
+import { rescueMesh } from './rescue';
 import { finishFor } from './livery';
 import { airframe, jetFragment, jetVertex } from './airframe';
 import type { AtmospherePreset, TrailSample, Vec3 } from './types';
@@ -50,6 +51,7 @@ export interface RenderObject {
   tint?: Vec3;
   boost?: number;
   livery?: number;
+  cloaked?: boolean;
   opacity?: number;
 }
 
@@ -799,6 +801,8 @@ export class Renderer {
       ['aa_ruin', this.buffer(buildStructurePoints('aa_ruin'))],
       ['relay_ruin', this.buffer(buildStructurePoints('relay_ruin'))],
       ['core_ruin', this.buffer(buildStructurePoints('core_ruin'))],
+      ['pilot', this.buffer(rescueMesh('pilot'))],
+      ['parachute', this.buffer(rescueMesh('parachute'))],
       ['ring', this.buffer(buildStructurePoints('ring'))],
       ['rearm', this.buffer(buildStructurePoints('rearm'))],
       ['refuel', this.buffer(buildStructurePoints('refuel'))],
@@ -1264,6 +1268,7 @@ export class Renderer {
       this.uniform(jet, 'span', AIRCRAFT_WING_GEOMETRY[spec.id].span);
       this.uniform(jet, 'boost', obj.boost ?? 0);
       this.uniform(jet, 'opacity', obj.opacity ?? 1);
+      this.uniform(jet, 'cloaked', Number(Boolean(obj.cloaked)));
       const model = this.models[spec.id];
       gl.bindVertexArray(model.vao);
       gl.drawArrays(gl.TRIANGLES, 0, model.count);
@@ -1284,7 +1289,8 @@ export class Renderer {
     );
     const modelScale = object.scale ?? 1;
 
-    const gate = object.kind === 'ring' || object.kind === 'rearm';
+    const triangles = object.kind === 'ring' || object.kind === 'rearm' ||
+      object.kind === 'pilot' || object.kind === 'parachute';
     const pointSize = object.size ?? (structure ? 3.4 : 3);
     const values: Record<string, number | Vec3> = {
       origin: object.pos,
@@ -1296,12 +1302,12 @@ export class Renderer {
       softness: effect && (object.kind === 'smoke' || object.kind === 'debris') ? 1 : effect ? 2 : 0,
       tintStrength: Number(Boolean(object.tint)),
       tint: object.tint ?? [0, 0, 0],
-      gate: Number(gate),
-      opacity: object.opacity ?? (gate && pointSize < 3 ? .87 : 1),
+      gate: Number(triangles),
+      opacity: object.opacity ?? (triangles && pointSize < 3 ? .87 : 1),
     };
     for (const [name, value] of Object.entries(values)) this.uniform(this.points, name, value);
     gl.bindVertexArray(model.vao);
-    gl.drawArrays(gate ? gl.TRIANGLES : gl.POINTS, 0, model.count);
+    gl.drawArrays(triangles ? gl.TRIANGLES : gl.POINTS, 0, model.count);
   }
 }
 

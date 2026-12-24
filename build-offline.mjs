@@ -23,6 +23,7 @@ await build({
 });
 
 let html = await readFile(path.join(distDir, 'index.html'), 'utf8');
+html = html.replace(/<link[^>]+rel="manifest"[^>]*>/g, "");
 const fontLicense = await readFile(path.join(root, 'public/Archivo-LICENSE.txt'), 'utf8');
 html = html.replace('</head>', () => `<script type="text/plain" id="archivo-license">\n${fontLicense}\n</script>\n</head>`);
 

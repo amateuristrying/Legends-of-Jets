@@ -1,3 +1,4 @@
+import { FullscreenButton } from './DisplayMode';
 import { finishCount, finishFor } from '../engine/livery';
 import { useRef } from 'react';
 import type { PlaneSpec } from '../engine/types';
@@ -9,7 +10,6 @@ const icons = {
   crew: 'M15 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0 M4 20v-1a7.5 5 0 0 1 15 0v1 M18 5q6 3 0 6 M20 15q3 1 3 5',
   sound: 'M3 9H7L12 5V19L7 15H3Z M16 8Q20 12 16 16 M19 5Q26 12 19 19',
   mute: 'M3 9H7L12 5V19L7 15H3Z M16 9L22 15 M16 15L22 9',
-  full: 'M3 9V4H9 M15 4H21V9 M21 15V20H15 M9 20H3V15',
   settings:
     'M9 4 10 2H14L15 4 18 5 20 5 22 9 20 11V13L22 15 20 19 18 19 15 20 14 22H10L9 20 6 19 4 19 2 15 4 13V11L2 9 4 5 6 5Z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
   speed: 'M3 18a10 10 0 1 1 18 0 M12 14 18 8 M11 14a1 1 0 1 1 2 0 1 1 0 1 1-2 0',
@@ -39,7 +39,7 @@ function Icon({ name }: { name: keyof typeof icons }) {
     </svg>
   );
 }
-export const modeNames = ['Campaign', 'Skirmish', 'Time Trials', 'Survival', 'Free Flight'] as const;
+export const modeNames = ['Campaign', 'Skirmish', 'Time Trials', 'Survival', 'Free Flight', 'Superpowers'] as const;
 interface Props {
   aircraft: PlaneSpec;
   livery: number;
@@ -48,7 +48,7 @@ interface Props {
   atmosphere: string;
   inactive: boolean;
   open: (
-    panel: 'pilotlog' | 'maps' | 'planes' | 'settings' | 'campaign' | 'skirmish' | 'timetrial' | 'crew'
+    panel: 'pilotlog' | 'maps' | 'planes' | 'settings' | 'campaign' | 'skirmish' | 'powers' | 'timetrial' | 'crew'
   ) => void;
   launch: (mode: 'endless' | 'survival') => void;
   cycle: (dir: number) => void;
@@ -85,15 +85,8 @@ export function Hangar({
     if (index === 2) open('timetrial');
     if (index === 3) launch('survival');
     if (index === 4) launch('endless');
+    if (index === 5) open('powers');
   };
-  async function fullscreen() {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await document.documentElement.requestFullscreen();
-    } catch {
-      notify('Full screen is unavailable in this window.');
-    }
-  }
   const stats = [
     ['speed', 'Speed', aircraft.speed, 128],
     ['agility', 'Agility', aircraft.turn, 1.32],
@@ -136,11 +129,7 @@ export function Hangar({
           >
             <Icon name={sound ? 'sound' : 'mute'} />
           </button>
-          {document.fullscreenEnabled && (
-            <button aria-label="Toggle fullscreen" title="Fullscreen" onClick={fullscreen}>
-              <Icon name="full" />
-            </button>
-          )}
+          <FullscreenButton notify={notify} />
           <button aria-label="Settings" title="Settings" onClick={() => open('settings')}>
             <Icon name="settings" />
           </button>
