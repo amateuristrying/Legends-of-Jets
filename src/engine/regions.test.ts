@@ -104,7 +104,9 @@ describe('Flight regions', () => {
     expect(forest.update(90, 80, false, elev)).toBe(true);
     expect(forest.count).toBeGreaterThan(mobile);
     expect(forest.count * 4).toBeLessThanOrEqual(forest.instances.length);
-    expect(pineMesh().indices.length / 3).toBeLessThanOrEqual(12);
+    const pineTris = pineMesh().indices.length / 3;
+    expect(pineTris).toBeGreaterThanOrEqual(60);
+    expect(pineTris).toBeLessThanOrEqual(220);
   });
 });
 
