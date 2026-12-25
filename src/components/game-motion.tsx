@@ -75,7 +75,9 @@ export function useGameMotion(
     const previousFocus = document.activeElement;
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-modal', 'true');
-    panel.setAttribute('aria-label', panel.querySelector('h2')?.textContent?.trim() || 'Game menu');
+    if (!panel.hasAttribute('aria-labelledby')) {
+      panel.setAttribute('aria-label', panel.querySelector('h2')?.textContent?.trim() || 'Game menu');
+    }
     panel.tabIndex = -1;
     const close = panel.querySelector<HTMLButtonElement>('.close-btn');
     (close ?? panel).focus({ preventScroll: true });

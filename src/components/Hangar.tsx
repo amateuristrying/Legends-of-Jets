@@ -94,7 +94,7 @@ export function Hangar({
   const dedicated = modeNames[mode] === 'Superpowers';
   const hasBots = modeNames[mode] !== 'Time Trials' && modeNames[mode] !== 'Free Flight';
   const powersEnabled = dedicated || superpowers;
-  const drag = useRef<number | null>(null);
+  const drag = useRef<{ id: number; x: number } | null>(null);
   const stats = [
     ['speed', 'Speed', aircraft.speed, 128],
     ['agility', 'Agility', aircraft.turn, 1.32],
@@ -199,16 +199,24 @@ export function Hangar({
         <div
           className="orbit"
           onPointerDown={(e) => {
+            if (e.button !== 0 || drag.current !== null) return;
             e.currentTarget.setPointerCapture(e.pointerId);
-            drag.current = e.clientX;
+            drag.current = { id: e.pointerId, x: e.clientX };
           }}
           onPointerMove={(e) => {
-            if (drag.current === null) return;
-            rotate(((e.clientX - drag.current) * 6) / innerWidth);
-            drag.current = e.clientX;
+            if (!drag.current || drag.current.id !== e.pointerId) return;
+            const width = e.currentTarget.getBoundingClientRect().width || innerWidth;
+            rotate(((e.clientX - drag.current.x) * 6) / width);
+            drag.current.x = e.clientX;
           }}
-          onLostPointerCapture={() => {
-            drag.current = null;
+          onPointerUp={(e) => {
+            if (drag.current?.id === e.pointerId) drag.current = null;
+          }}
+          onPointerCancel={(e) => {
+            if (drag.current?.id === e.pointerId) drag.current = null;
+          }}
+          onLostPointerCapture={(e) => {
+            if (drag.current?.id === e.pointerId) drag.current = null;
           }}
         >
           <span>

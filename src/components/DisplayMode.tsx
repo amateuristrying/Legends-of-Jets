@@ -8,6 +8,7 @@ type FullDocument = Document & {
 type FullRoot = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
 
 const portrait = '(orientation: portrait) and (any-pointer: coarse)';
+const noHover = '(hover: none)';
 const standalone = '(display-mode: standalone), (display-mode: fullscreen)';
 
 function isIPhone() {
@@ -45,7 +46,11 @@ export function rememberFullscreenGuide() {
 }
 
 export function mobilePortrait() {
-  return matchMedia(portrait).matches || (navigator.maxTouchPoints > 0 && innerHeight >= innerWidth);
+  if (innerHeight < innerWidth) return false;
+  if (matchMedia(noHover).matches && (matchMedia(portrait).matches || navigator.maxTouchPoints > 0)) {
+    return true;
+  }
+  return /iPhone|iPod|iPad|Android|Mobile/i.test(navigator.userAgent);
 }
 
 export function useLandscape() {
@@ -53,12 +58,15 @@ export function useLandscape() {
   useEffect(() => {
     const update = () => setBlocked(mobilePortrait());
     const mq = matchMedia(portrait);
+    const hoverMq = matchMedia(noHover);
     mq.addEventListener('change', update);
+    hoverMq.addEventListener('change', update);
     window.addEventListener('resize', update);
     window.addEventListener('pageshow', update);
     update();
     return () => {
       mq.removeEventListener('change', update);
+      hoverMq.removeEventListener('change', update);
       window.removeEventListener('resize', update);
       window.removeEventListener('pageshow', update);
     };

@@ -146,7 +146,7 @@ p {
   position: fixed;
   inset: 0;
   z-index: 25;
-  background: #030a14b8; backdrop-filter:blur(11px);
+  background: #030a14b8; -webkit-backdrop-filter:blur(11px); backdrop-filter:blur(11px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -890,7 +890,7 @@ kbd {
   color: #fff;
   font-size: 14px;
   border: 1px solid #ffffff30;
-  z-index: 40;
+  z-index: 1020;
   pointer-events: none;
 }
 
@@ -1112,6 +1112,7 @@ kbd {
   height:6px;
   background:#acbfd83d;
   transform: skew(-15deg);
+  -webkit-mask:repeating-linear-gradient(to right, black 0 calc(10% - 3px),transparent calc(10% - 3px) 10%);
   mask:repeating-linear-gradient(to right, black 0 calc(10% - 3px),transparent calc(10% - 3px) 10%);
 }
 .gauge div {height:100%;background:#fff;}
@@ -1739,6 +1740,7 @@ kbd {
     radial-gradient(circle at 47% 66%,#e3f8ffdb .5px,transparent 1px) 0 0/71px 123px,
     radial-gradient(circle at 74% 14%,#d9f8ffa1 .6px,transparent 1.3px) 0 0/181px 81px,
     linear-gradient(transparent 13%,#517bcd31 38%,transparent 68%);
+  -webkit-mask-image:linear-gradient(black 20%,transparent 54%);
   mask-image:linear-gradient(black 20%,transparent 54%);
 }
 .flight-help {width:min(660px,92vw);}

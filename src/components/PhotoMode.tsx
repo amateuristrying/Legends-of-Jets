@@ -11,7 +11,7 @@ export function PhotoMode({
   save: () => void;
   close: () => void;
 }) {
-  const drag = useRef<[number, number] | null>(null);
+  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
   const [zoom, setZoom] = useState(pose.current.zoom);
   const [tilt, setTilt] = useState(pose.current.tilt);
   function magnify(value: number) {
@@ -19,26 +19,34 @@ export function PhotoMode({
     setZoom(pose.current.zoom);
   }
   return (
-    <section className="photo" aria-label="Photo mode">
+    <section className="photo" role="dialog" aria-modal="true" aria-label="Photo mode">
       <div
         className="photo-frame"
         onWheel={(e) => magnify(pose.current.zoom - e.deltaY * 0.001)}
         onPointerDown={(e) => {
+          if (e.button !== 0 || drag.current !== null) return;
           e.currentTarget.setPointerCapture(e.pointerId);
-          drag.current = [e.clientX, e.clientY];
+          drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
         }}
         onPointerMove={(e) => {
-          if (!drag.current) return;
-          pose.current.angle += ((drag.current[0] - e.clientX) * 6) / innerWidth;
+          if (!drag.current || drag.current.id !== e.pointerId) return;
+          pose.current.angle += ((drag.current.x - e.clientX) * 6) / innerWidth;
           pose.current.elevation = clamp(
-            pose.current.elevation + ((e.clientY - drag.current[1]) * 3) / innerHeight,
+            pose.current.elevation + ((e.clientY - drag.current.y) * 3) / innerHeight,
             -1.41,
             1.41
           );
-          drag.current = [e.clientX, e.clientY];
+          drag.current.x = e.clientX;
+          drag.current.y = e.clientY;
         }}
-        onLostPointerCapture={() => {
-          drag.current = null;
+        onPointerUp={(e) => {
+          if (drag.current?.id === e.pointerId) drag.current = null;
+        }}
+        onPointerCancel={(e) => {
+          if (drag.current?.id === e.pointerId) drag.current = null;
+        }}
+        onLostPointerCapture={(e) => {
+          if (drag.current?.id === e.pointerId) drag.current = null;
         }}
       />
       <div className="photo-tools">

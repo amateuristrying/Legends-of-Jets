@@ -13,6 +13,11 @@ export const PilotLogModal: React.FC<Props> = ({ pilotLog, onClose }) => {
   const sRanks = Object.values(pilotLog.campaignProgress).filter((r) => r.rank === 'S').length;
   const mins = Math.floor(pilotLog.flightSeconds / 60);
   const secs = Math.floor(pilotLog.flightSeconds % 60);
+  const poweredEntries = pilotLog.poweredTrials
+    ? Object.entries(pilotLog.poweredTrials.bestTimeTrials).filter(
+        (entry): entry is [string, number] => typeof entry[1] === 'number'
+      )
+    : [];
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -53,20 +58,20 @@ export const PilotLogModal: React.FC<Props> = ({ pilotLog, onClose }) => {
           <div className="kpi-card">
             <small>TIME TRIALS</small>
             <strong style={{ fontSize: 18 }}>
-              Skyline · {pilotLog.bestTimeTrials.skyline ? pilotLog.bestTimeTrials.skyline.toFixed(2)+'s' : '—'}
+              Skyline · {pilotLog.bestTimeTrials.skyline ? `${pilotLog.bestTimeTrials.skyline.toFixed(2)}s` : '—'}
               <br />
-              Caldera: {pilotLog.bestTimeTrials.caldera ? `${pilotLog.bestTimeTrials.caldera.toFixed(1)}s` : '—'}
+              Caldera: {pilotLog.bestTimeTrials.caldera ? `${pilotLog.bestTimeTrials.caldera.toFixed(2)}s` : '—'}
               <br />
-              Glacier: {pilotLog.bestTimeTrials.glacier ? `${pilotLog.bestTimeTrials.glacier.toFixed(1)}s` : '—'}
+              Glacier: {pilotLog.bestTimeTrials.glacier ? `${pilotLog.bestTimeTrials.glacier.toFixed(2)}s` : '—'}
             </strong>
           </div>
         </div>
 
-        {pilotLog.poweredTrials && (
+        {poweredEntries.length > 0 && (
           <div className="kpi-card">
             <small>TIME TRIALS · SUPERPOWERS ON</small>
             <strong style={{fontSize:18}}>
-              {Object.entries(pilotLog.poweredTrials.bestTimeTrials).map(([course,time]) =>
+              {poweredEntries.map(([course,time]) =>
                 course[0].toUpperCase() + course.slice(1) + ' ' + time.toFixed(2) + 's'
               ).join(' · ')}
             </strong>

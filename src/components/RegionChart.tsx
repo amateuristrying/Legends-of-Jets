@@ -35,7 +35,7 @@ export function RegionChart({ map }: { map: number }) {
           if (map !== 2 && radius < 345) y = Math.max(y, 400 - Math.abs(radius - 110) * 1.65);
           const k = j * W + i;
           heights[k] = y;
-          const slope = (heights[k - 1] || y) + (heights[k - W] || y) - 2 * y;
+          const slope = (i > 0 ? heights[k - 1] : y) + (j > 0 ? heights[k - W] : y) - 2 * y;
           const shade =
             0.53 + y * 0.00165 + Math.max(-0.38, Math.min(0.39, slope * 0.018)) + (y % 44 < 3 ? 0.13 : 0);
           const water = y < 12;

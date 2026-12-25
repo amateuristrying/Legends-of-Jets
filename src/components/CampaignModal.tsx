@@ -41,6 +41,8 @@ export const CampaignModal: React.FC<Props> = ({ pilotLog, settings, onLaunchLev
           {ACTS.map((item) => (
             <button
               key={item.id}
+              role="tab"
+              aria-selected={act === item.id}
               className={act === item.id ? 'active' : ''}
               onClick={() => {
                 setAct(item.id);

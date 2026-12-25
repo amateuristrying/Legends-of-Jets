@@ -99,13 +99,24 @@ export function TouchControls({
   const stickRef = useRef<HTMLDivElement>(null);
   const heldBy = useRef(new Map<Held, { pointerId: number; button: HTMLButtonElement }>());
 
+  const steerRef = useRef(steer);
+  const holdRef = useRef(hold);
+  steerRef.current = steer;
+  holdRef.current = hold;
+
   // A pause or orientation change can remove the control before pointerup.
   // The app clears its input queue at the same time.
   useEffect(() => {
     if (inactive) return;
     const reset = () => {
-      owner.current = null;
-      for (const { button } of heldBy.current.values()) delete button.dataset.held;
+      if (owner.current !== null) {
+        owner.current = null;
+        steerRef.current(0, 0);
+      }
+      for (const [action, { button }] of heldBy.current) {
+        delete button.dataset.held;
+        holdRef.current(action, false);
+      }
       heldBy.current.clear();
       stickRef.current?.style.removeProperty('--dx');
       stickRef.current?.style.removeProperty('--dy');

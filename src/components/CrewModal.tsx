@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { DIFFICULTY_LABELS } from '../../shared/combat-rules.js';
 import { CrewClient, type CrewLobby, type CrewProfile, type CrewRules } from '../engine/crew';
 import { isPlaneUnlocked } from '../engine/storage';
@@ -42,20 +42,31 @@ export const CrewModal: React.FC<Props> = ({
   const [selectedFriends, setSelectedFriends] = useState<string[]>([]);
   const [friendCode, setFriendCode] = useState('');
 
+  const mountedRef = useRef(true);
+  const refreshingRef = useRef(false);
+
   const refresh = async () => {
+    if (refreshingRef.current) return;
+    refreshingRef.current = true;
     try {
       const home = await crew.home();
+      if (!mountedRef.current) return;
       setAvailable(true);
       setProfile(home);
+      setNotice((prev) => (prev.error ? { text: '', error: false } : prev));
     } catch (err: unknown) {
+      if (!mountedRef.current) return;
       const e = err as { status?: number; message?: string };
       if (e.status === 401) setProfile(null);
       else if (e.status === 503) setAvailable(false);
       else setNotice({ text: e.message || 'Crew unavailable.', error: true });
+    } finally {
+      refreshingRef.current = false;
     }
   };
 
   useEffect(() => {
+    mountedRef.current = true;
     if(location.protocol === 'file:') {
       setAvailable(false);
       return;
@@ -70,9 +81,10 @@ export const CrewModal: React.FC<Props> = ({
       setNotice({ text, error: Boolean(error) });
       prevStatus?.(text, error);
     };
-    refresh();
-    const timer = window.setInterval(refresh, 4000);
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 4000);
     return () => {
+      mountedRef.current = false;
       clearInterval(timer);
       crew.onLobby = prevLobby;
       crew.onStatus = prevStatus;
@@ -184,6 +196,7 @@ export const CrewModal: React.FC<Props> = ({
                 onClick={() => {
                   crew.disconnect();
                   setLobby(null);
+                  void refresh();
                 }}
               >
                 Back to Crew
@@ -244,7 +257,7 @@ export const CrewModal: React.FC<Props> = ({
                 placeholder="6-digit friend code"
                 required
               />
-              <button className="primary" style={{ margin: 0 }} type="submit">
+              <button className="primary" style={{ margin: 0 }} type="submit" disabled={busy}>
                 Send Invite
               </button>
             </form>
@@ -314,7 +327,11 @@ export const CrewModal: React.FC<Props> = ({
                 Players
                 <select
                   value={rules.seats}
-                  onChange={(e) => setRules({ ...rules, seats: Number(e.target.value) as 2 | 4 })}
+                  onChange={(e) => {
+                    const nextSeats = Number(e.target.value) as 2 | 4;
+                    setRules({ ...rules, seats: nextSeats });
+                    setSelectedFriends((prev) => prev.slice(0, nextSeats - 1));
+                  }}
                 >
                   <option value={2}>2 Players</option>
                   <option value={4}>4 Players</option>

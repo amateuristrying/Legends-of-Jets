@@ -279,6 +279,7 @@ export const App: React.FC = () => {
   const simTimeRef = useRef(0);
   const keysRef = useRef<Set<string>>(new Set());
   const pressedRef = useRef<Set<string>>(new Set());
+  const prevPadButtonsRef = useRef({ missile: false, rocket: false, flare: false, roll: false, view: false });
   const rollQueuedRef = useRef(false);
   const pointerRef = useRef<[number, number] | null>(null);
 
@@ -298,6 +299,9 @@ export const App: React.FC = () => {
     setToastMsg(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToastMsg(''), 2600);
+  }, []);
+  useEffect(() => () => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
   }, []);
 
   const updateSettings = useCallback((patch: Partial<GameSettings>) => {
@@ -338,8 +342,19 @@ export const App: React.FC = () => {
       music.sync();
       if (!document.hidden && !blockedRef.current) audioRef.current?.resume();
     };
+    const onPageHide = (event: PageTransitionEvent) => {
+      music.pause();
+      if (event.persisted) {
+        if (audioRef.current?.context.state === 'running') {
+          void audioRef.current.context.suspend().catch(() => {});
+        }
+      } else {
+        audioRef.current?.dispose();
+        audioRef.current = null;
+      }
+    };
     document.addEventListener('visibilitychange', recover);
-    window.addEventListener('pagehide', music.pause);
+    window.addEventListener('pagehide', onPageHide);
     window.addEventListener('pageshow', recover);
     window.addEventListener('focus', recover);
     const gestures = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
@@ -347,12 +362,14 @@ export const App: React.FC = () => {
     return () => {
       for (const event of gestures) window.removeEventListener(event, onGesture, true);
       document.removeEventListener('visibilitychange', recover);
-      window.removeEventListener('pagehide', music.pause);
+      window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', recover);
       window.removeEventListener('focus', recover);
       music.pause();
-      audioRef.current?.dispose();
-      audioRef.current = null;
+      // Suspend rather than close so StrictMode remounts reuse the context connected to musicRef.
+      if (audioRef.current?.context.state === 'running') {
+        void audioRef.current.context.suspend().catch(() => {});
+      }
     };
   }, [activateAudio]);
 
@@ -520,6 +537,20 @@ export const App: React.FC = () => {
     [activateAudio]
   );
 
+  const relaunchMission = useCallback(
+    (m: MissionState) => {
+      launchMode(m.mode, {
+        levelId: m.levelId,
+        skirmish: m.skirmishConfig,
+        timeTrialCourse: m.timeTrialCourse,
+        caldera: m.routeStart === 'caldera',
+        glacier: m.routeStart === 'glacier',
+        river: m.routeStart === 'river',
+      });
+    },
+    [launchMode]
+  );
+
   const openPanel = useCallback((panel: ModalId) => {
     if (panel === 'skirmish' || panel === 'powers') {
       const { map, atmosphere, botDifficulty } = settingsRef.current;
@@ -624,6 +655,11 @@ export const App: React.FC = () => {
       }
       showToast(reason);
     };
+    return () => {
+      crew.onFrame = undefined;
+      crew.onConnection = undefined;
+      crew.onClosed = undefined;
+    };
   }, [launchMode, returnToHangar, showToast]);
 
   useEffect(()=>{
@@ -633,6 +669,8 @@ export const App: React.FC = () => {
     pressedRef.current.clear();
     rollQueuedRef.current=false;
     stick.current=[0,0];
+    const prevPad = prevPadButtonsRef.current;
+    prevPad.missile = prevPad.rocket = prevPad.flare = prevPad.roll = prevPad.view = false;
   },[modal,blocked,hud.dead]);
 
   // Input listeners (customizable keys + mouse-aim + pointer + failed debrief Space retry)
@@ -658,12 +696,7 @@ export const App: React.FC = () => {
       ) {
         e.preventDefault();
         if (!e.repeat) {
-          const failedMission = missionRef.current;
-          launchMode(failedMission.mode, {
-            levelId: failedMission.levelId,
-            skirmish: failedMission.skirmishConfig,
-            timeTrialCourse: failedMission.timeTrialCourse,
-          });
+          relaunchMission(missionRef.current);
         }
         return;
       }
@@ -671,10 +704,10 @@ export const App: React.FC = () => {
         if (!e.repeat) setModal('pause');
         return;
       }
-      if (modalRef.current || sceneStateRef.current !== 'flight' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (modalRef.current || sceneStateRef.current !== 'flight') return;
       const key = e.key.toLowerCase();
       if (key === 'escape') {
-        if (!e.repeat) setModal('pause');
+        if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) setModal('pause');
         return;
       }
       const b = settingsRef.current.bindings;
@@ -689,6 +722,11 @@ export const App: React.FC = () => {
         '3',
       ]);
       if (!handled.has(key)) return;
+      const boundModifier =
+        (key === 'control' && e.ctrlKey && !e.altKey && !e.metaKey) ||
+        (key === 'alt' && e.altKey && !e.ctrlKey && !e.metaKey) ||
+        (key === 'meta' && e.metaKey && !e.ctrlKey && !e.altKey);
+      if ((e.metaKey || e.ctrlKey || e.altKey) && !boundModifier) return;
       e.preventDefault();
       keysRef.current.add(key);
       if (e.repeat) return;
@@ -752,7 +790,7 @@ export const App: React.FC = () => {
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('contextmenu', onContext);
     };
-  }, [cycleView, launchMode]);
+  }, [cycleView, relaunchMission]);
 
   // Main WebGL2 + 120Hz simulation loop
   useEffect(() => {
@@ -811,7 +849,7 @@ export const App: React.FC = () => {
     canvas.addEventListener('webglcontextlost', onContextLost);
     canvas.addEventListener('webglcontextrestored', onContextRestored);
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const prevPadButtons = { missile: false, rocket: false, flare: false, roll: false, view: false };
+    const prevPadButtons = prevPadButtonsRef.current;
 
     const sampleInput = (): ControlInput => {
       const b = settingsRef.current.bindings;
@@ -1045,7 +1083,7 @@ export const App: React.FC = () => {
               m.arena = snap.arena;
               m.outside = own.outside;
               m.score = [snap.score[own.team], snap.score[1 - own.team]];
-              m.remaining = Math.max(0, snap.remaining - Math.min(0.5, (timestamp - crewReceivedRef.current) / 1000));
+              m.remaining = Math.max(0, snap.remaining - clamp((timestamp - crewReceivedRef.current) / 1000, 0, 0.5));
               m.shots = sampleCrewEntities(timeline.from.shots, timeline.to.shots, timeline).map((s) => ({
                 kind: s.kind === 'missile' && s.fromTeam !== own.team ? 'enemyMissile' : s.kind,
                 pos: s.pos,
@@ -2191,18 +2229,14 @@ export const App: React.FC = () => {
               <button className="primary" onClick={() => setModal(null)}>
                 Resume Flight
               </button>
-              {missionRef.current?.mode !== 'crew' && flightRef.current.death <= 0 && (
+              {missionRef.current?.mode !== 'crew' && flightRef.current.death <= 0 && pickupRemaining.current <= 0 && (
                 <button className="secondary" onClick={()=>{
                   photo.current={...DEFAULT_PHOTO};
                   setModal('photo');
                 }}>Photo mode</button>
               )}
               {missionRef.current && missionRef.current.mode !== 'crew' && (
-                <button className="secondary" onClick={()=>{
-                  const m=missionRef.current!;
-                  launchMode(m.mode,{levelId:m.levelId,skirmish:m.skirmishConfig,timeTrialCourse:m.timeTrialCourse,
-                    caldera:m.routeStart==='caldera',glacier:m.routeStart==='glacier',river:m.routeStart==='river'});
-                }}>Restart flight</button>
+                <button className="secondary" onClick={() => relaunchMission(missionRef.current!)}>Restart flight</button>
               )}
               <button className="secondary" onClick={() => setModal('settings')}>
                 Settings
@@ -2295,13 +2329,7 @@ export const App: React.FC = () => {
                 )}
               <button
                 className={missionRef.current.phase === 'failed' ? 'primary' : 'secondary'}
-                onClick={() =>
-                  launchMode(missionRef.current!.mode, {
-                    levelId: missionRef.current?.levelId,
-                    skirmish: missionRef.current?.skirmishConfig,
-                    timeTrialCourse: missionRef.current?.timeTrialCourse,
-                  })
-                }
+                onClick={() => relaunchMission(missionRef.current!)}
               >
                 {missionRef.current.phase === 'failed' ? (
                   <>
@@ -2354,11 +2382,6 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {toastMsg && (
-        <div id="toast" role="status">
-          {toastMsg}
-        </div>
-      )}
     </div>
     {showRotate && (
       <RotateScreen
@@ -2372,6 +2395,11 @@ export const App: React.FC = () => {
           setPlayOnRotate(queued);
         }}
       />
+    )}
+    {toastMsg && (
+      <div id="toast" role="status">
+        {toastMsg}
+      </div>
     )}
     </>
   );
