@@ -12,6 +12,7 @@ function render(options: Partial<ComponentProps<typeof TouchControls>> = {}) {
       inactive: false,
       locked: false,
       flareReady: true,
+      heat: 0,
       overheated: false,
       steer: vi.fn(),
       hold: vi.fn(),
@@ -33,6 +34,12 @@ describe('Mobile flight controls', () => {
     const controls = render({ rockets: 0, missiles: 1 });
     expect(controls).toMatch(/<button[^>]*disabled[^>]*Launch rocket, 0 remaining/);
     expect(controls).toContain('Switch to missiles, 1 remaining');
+  });
+
+  it('fills with actual gun heat and stays red until the gun recovers', () => {
+    expect(render({ heat: 0.42 })).toContain('--gun-heat:42%');
+    expect(render({ heat: 0.3, overheated: true })).toContain('--gun-heat:100%');
+    expect(render({ rockets: 0, missiles: 0 }).match(/data-empty="true"/g)).toHaveLength(2);
   });
 
   it('keeps only the stick, boost, brake and roll in races', () => {

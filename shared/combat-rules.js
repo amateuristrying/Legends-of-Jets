@@ -26,6 +26,25 @@ export const CREW_RESCUE_SECONDS = 1.45;
 export const CANNON_DAMAGE = 20;
 export const CANNON_SPEED = 1020;
 export const MISSILE_DAMAGE = 80;
+export const APPROACH_SECONDS = 10;
+export const LOCK_RANGE = 3000;
+export const MISSILE_SPEED = 420;
+export const MISSILE_LIFE = 11;
+export const ROCKET_SPEED = 600;
+export const ROCKET_LIFE = 6;
+
+// The three regions use different diagonals. Every lane faces the center,
+// above the highest terrain, and leaves clearance for a wingman to bank.
+export function battleSpawn(map, team, lane = 0) {
+  const [dx, dz] = [[-1640, -1680], [1670, -1650], [-1700, 1620]][map] ?? [-1640, -1680];
+  const side = team === 0 ? 1 : -1;
+  const yaw = Math.atan2(-dx * side, -dz * side);
+  return {
+    pos: [dx * side + Math.cos(yaw) * lane, 740, dz * side - Math.sin(yaw) * lane],
+    yaw,
+  };
+}
+
 export const LOCK_SECONDS = 0.35;
 const FLARE_COOLDOWN = 4.2;
 const FLARE_SPACING = 0.44;
@@ -83,7 +102,7 @@ export function trackLock(current, targets, flight, dt, view, visible) {
   const point = target => {
     const offset = subtract(target.pos, flight.pos);
     const range = Math.hypot(...offset);
-    if (dot(offset, nose) < 9 || range > 1350) return null;
+    if (dot(offset, nose) < 9 || range > LOCK_RANGE + 350) return null;
     const marker = project(offset);
     return marker && { ...marker, range };
   };
@@ -99,8 +118,8 @@ export function trackLock(current, targets, flight, dt, view, visible) {
     const marker = point(candidate);
     if (!marker || !cursor) continue;
     const radius = Math.hypot((marker.x - cursor.x) / 0.22, (marker.y - cursor.y) / 0.27);
-    const score = radius + marker.range / 3000;
-    if (radius <= 1 && marker.range <= 1050 && score < best && visible(candidate)) {
+    const score = radius + marker.range / LOCK_RANGE;
+    if (radius <= 1 && marker.range <= LOCK_RANGE && score < best && visible(candidate)) {
       target = candidate;
       best = score;
     }

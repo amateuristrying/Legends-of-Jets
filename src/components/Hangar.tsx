@@ -5,6 +5,8 @@ import type { GameSettings, PlaneSpec } from '../engine/types';
 import { DIFFICULTY_LABELS } from '../../shared/combat-rules.js';
 
 const icons = {
+  help: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2M12 17v.2',
+  story: 'M12 7Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 7v13',
   fly: 'M12 2 14 9 22 15V17L14 14 13 19 16 21V22L12 21 8 22V21L11 19 10 14 2 17V15L10 9Z',
   fleet: 'M2 18V8L12 3 22 8V18 M6 18V10H18V18 M6 14H18 M6 18H18',
   log: 'M5 3H19V21H5Z M9 8H15 M9 12H15 M9 16H12 M3 7H6 M3 12H6 M3 17H6',
@@ -40,7 +42,7 @@ function Icon({ name }: { name: keyof typeof icons }) {
     </svg>
   );
 }
-export const modeNames = ['Campaign', 'Skirmish', 'Time Trials', 'Survival', 'Free Flight', 'Superpowers'] as const;
+export const modeNames = ['Survival', 'Free Flight', 'Superpowers', 'Time Trials', 'Team Battle'] as const;
 interface Props {
   aircraft: PlaneSpec;
   livery: number;
@@ -52,7 +54,7 @@ interface Props {
   superpowers: boolean;
   configure: (patch: Partial<Pick<GameSettings, 'botDifficulty' | 'superpowers'>>) => void;
   open: (
-    panel: 'pilotlog' | 'maps' | 'planes' | 'settings' | 'campaign' | 'skirmish' | 'powers' | 'timetrial' | 'crew'
+    panel: 'help' | 'pilotlog' | 'maps' | 'planes' | 'settings' | 'campaign' | 'skirmish' | 'powers' | 'timetrial' | 'crew'
   ) => void;
   launch: (mode: 'endless' | 'survival') => void;
   cycle: (dir: number) => void;
@@ -93,12 +95,13 @@ export function Hangar({
   const powersEnabled = dedicated || superpowers;
   const drag = useRef<number | null>(null);
   const play = (index: number) => {
-    if (index === 0) open('campaign');
-    if (index === 1) open('skirmish');
-    if (index === 2) open('timetrial');
-    if (index === 3) launch('survival');
-    if (index === 4) launch('endless');
-    if (index === 5) open('powers');
+    switch (modeNames[index]) {
+      case 'Survival': return launch('survival');
+      case 'Free Flight': return launch('endless');
+      case 'Superpowers': return open('powers');
+      case 'Time Trials': return open('timetrial');
+      case 'Team Battle': return open('skirmish');
+    }
   };
   const stats = [
     ['speed', 'Speed', aircraft.speed, 128],
@@ -121,6 +124,7 @@ export function Hangar({
             <Icon name="fly" />
             Fly
           </span>
+          <button onClick={() => open('campaign')}><Icon name="story" />Story</button>
           <button onClick={() => open('planes')}>
             <Icon name="fleet" />
             Aircraft
@@ -133,6 +137,7 @@ export function Hangar({
             <Icon name="crew" />
             Crew
           </button>
+          <button onClick={() => open('help')}><Icon name="help" />Help</button>
         </nav>
         <div className="tools">
           <button
@@ -233,7 +238,7 @@ export function Hangar({
           <i />
           <div className="flight-options" role="group" aria-label="Flight options">
             {hasBots && (
-              <label className="bot-choice" title="Auto follows the mission or wave. Skirmish and Superpowers default to Medium.">
+              <label className="bot-choice" title="Auto follows the mission or wave. Team Battle and Superpowers default to Medium.">
                 <span>Bots</span>
                 <select aria-label="Bot difficulty" value={botDifficulty}
                   onChange={e => configure({botDifficulty: e.target.value as GameSettings['botDifficulty']})}>
@@ -264,7 +269,7 @@ export function Hangar({
           {modeNames.map((label, i) => (
             <button
               key={label}
-              className={'mode art-' + i}
+              className={'mode art-' + [3, 4, 5, 2, 1][i]}
               aria-pressed={i === mode}
               onClick={() => (i === mode ? play(i) : selectMode(i))}
             >

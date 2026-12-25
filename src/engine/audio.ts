@@ -27,6 +27,7 @@ export class TacticalAudio {
   private clips = new Map<Sample, AudioBuffer>();
   private effects: GainNode;
   private lastGun = -1;
+  private primed = false;
   context: AudioContext;
   noise: AudioBuffer;
   filter: BiquadFilterNode;
@@ -40,6 +41,11 @@ export class TacticalAudio {
   lastBingo = 0;
 
   constructor() {
+    // Use the same playback category for Web Audio as the streaming player on iOS.
+    const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+    try {
+      if (session && session.type === 'auto') session.type = 'playback';
+    } catch { /* Unsupported session categories must not disable effects. */ }
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     this.context = new AudioCtx();
     const ctx = this.context;
@@ -51,7 +57,8 @@ export class TacticalAudio {
     compressor.ratio.value = 4;
     compressor.attack.value = .003;
     compressor.release.value = .13;
-    this.effects.connect(compressor).connect(ctx.destination);
+    this.effects.connect(compressor);
+    compressor.connect(ctx.destination);
     for (const key of Object.keys(samples) as Sample[]) {
       fetch(samples[key]).then(res => {
         if (!res.ok) throw Error(res.statusText);
@@ -73,7 +80,9 @@ export class TacticalAudio {
     this.filter.type = 'lowpass';
     this.level = ctx.createGain();
     this.level.gain.value = 0;
-    noiseSrc.connect(this.filter).connect(this.level).connect(ctx.destination);
+    noiseSrc.connect(this.filter);
+    this.filter.connect(this.level);
+    this.level.connect(ctx.destination);
     noiseSrc.start();
 
     // Per-jet turbine whine oscillator
@@ -85,7 +94,9 @@ export class TacticalAudio {
     turbineFilter.Q.value = 3;
     this.turbineGain = ctx.createGain();
     this.turbineGain.gain.value = 0;
-    this.turbineOsc.connect(turbineFilter).connect(this.turbineGain).connect(ctx.destination);
+    this.turbineOsc.connect(turbineFilter);
+    turbineFilter.connect(this.turbineGain);
+    this.turbineGain.connect(ctx.destination);
     this.turbineOsc.start();
 
     // IR missile seeker growl (classic Sidewinder tone that shifts pitch on lock)
@@ -94,8 +105,29 @@ export class TacticalAudio {
     this.seekerOsc.frequency.value = 260;
     this.seekerGain = ctx.createGain();
     this.seekerGain.gain.value = 0;
-    this.seekerOsc.connect(this.seekerGain).connect(ctx.destination);
+    this.seekerOsc.connect(this.seekerGain);
+    this.seekerGain.connect(ctx.destination);
     this.seekerOsc.start();
+  }
+
+  // Safari can interrupt the context independently of the music element.
+  // Retry directly during a gesture even if a previous resume is still pending.
+  resume(fromGesture = false): void {
+    const ctx = this.context;
+    if (ctx.state === 'closed') return;
+    if (ctx.state !== 'running') {
+      this.primed = false;
+      void ctx.resume().catch(() => {});
+    }
+    // Start a source in the tap itself. Safari may have created the continuous
+    // engine nodes before the touch ended, while playback was still suspended.
+    if (fromGesture && !this.primed) {
+      const pulse = ctx.createBufferSource();
+      pulse.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+      pulse.connect(ctx.destination);
+      pulse.start();
+      this.primed = true;
+    }
   }
 
   playSample(key: Sample, settings: GameSettings, rate = 1, gain = 1): boolean {
@@ -107,7 +139,8 @@ export class TacticalAudio {
     source.buffer = buffer;
     source.playbackRate.value = rate;
     trim.gain.value = gain;
-    source.connect(trim).connect(this.effects);
+    source.connect(trim);
+    trim.connect(this.effects);
     source.start();
     return true;
   }
@@ -155,7 +188,8 @@ export class TacticalAudio {
       filter.type = 'bandpass';
       filter.frequency.value = frequency;
       filter.Q.value = kind === 'boom' ? 0.5 : 0.85;
-      source.connect(filter).connect(gain);
+      source.connect(filter);
+      filter.connect(gain);
       source.start(now);
       source.stop(now + duration + 0.01);
     } else {
@@ -184,6 +218,8 @@ export class TacticalAudio {
       agl: number;
     }
   ): void {
+    // Avoid queuing hundreds of gain ramps against a stopped audio clock.
+    if (this.context.state !== 'running') return;
     const now = this.context.currentTime;
     this.effects.gain.setTargetAtTime(playing && settings.sound ? settings.volume : 0, now, .017);
 

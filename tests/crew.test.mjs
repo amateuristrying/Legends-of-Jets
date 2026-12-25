@@ -95,6 +95,7 @@ test('authoritative hits score one point and the timed result reflects the winni
   const match = init();
   const [own, other] = match.pilots;
   own.flight.pos = [0, 700, -500];
+  own.flight.yaw = 0;
   other.flight.pos = [0, 700, -385];
   other.flight.yaw = 0;
   own.spawnShield = other.spawnShield = 0;
@@ -310,4 +311,22 @@ test('Crew accepts the forest on both teams, exposes the host map and honors the
     assert.equal(under.flight.death, 0);
     assert.equal(deck.deaths, 1);
   }
+});
+
+test('Crew starts across the map with a shared ten-second approach', () => {
+  const match = init();
+  const [blue, red] = match.pilots;
+  const distance = () => Math.hypot(...blue.flight.pos.map((v, i) => v - red.flight.pos[i]));
+  assert.ok(distance() > 4500);
+  for (let step = 1; step < 400; step++) {
+    setMatchInput(match, 'blue', { rocket: true, fire: true }, step * 25);
+    tickMatch(match, step * 25);
+  }
+  assert.ok(distance() < 3000);
+  assert.equal(match.shots.length, 0);
+  assert.equal(blue.armory.arms.rockets, 6);
+  setMatchInput(match, 'blue', { rocket: true }, 10000);
+  tickMatch(match, 10000);
+  assert.equal(blue.armory.arms.rockets, 5);
+  assert.equal(red.spawnShield, 0);
 });

@@ -1142,7 +1142,7 @@ kbd {
 .mode-heading button span {opacity:.48;}
 .mode-heading svg {width:16px;height:16px;}
 .mode-heading svg:first-child {color:var(--orange);}
-.mode-dock { display:grid;grid-template-columns:repeat(6,minmax(0,1fr)) 1.15fr;gap:clamp(8px,1vw,22px);}
+.mode-dock { display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) 1.15fr;gap:clamp(8px,1vw,22px);}
 .mode,.launch {
   height:clamp(90px,min(9.3vw,16vh),220px);
   position:relative;
@@ -1681,7 +1681,7 @@ kbd {
 }
 @media (max-width:600px) {
   .mode-heading {gap:5px;}
-  .mode-heading .deck-map span, .mode-heading .deck-map svg:first-child {display:none;}
+  .mode-heading .deck-map svg:first-child {display:none;}
   .mode-heading .deck-map {font-size:9px;}
   .flight-options {gap:4px;}
   .bot-choice, .mode-heading .power-choice {font-size:9px;}
@@ -1721,4 +1721,86 @@ kbd {
   .chart-index {font-size:10px;gap:3px 7px;}
   .modal-panel:has(.regions) .btn-row {margin-top:8px;gap:6px;}
   .modal-panel:has(.regions) .btn-row button {padding:9px 10px;font-size:11px;}
+}
+
+/* Hangar lighting shares its clock with the jet's studio lighting. */
+.alpine::before,.alpine::after {content:"";position:absolute;inset:0;opacity:var(--dusk,0);}
+.alpine::before {
+  background:linear-gradient(#030922fa,#0b255abe 43%,#4164919c 63%,#11234acf),
+    var(--alpine-image) center / cover;
+  background-blend-mode:multiply;
+}
+.alpine::after {
+  background:
+    radial-gradient(circle at 75% 21%,#f2f9ff 0 1.15vw,#b7dfff9c 1.19vw,transparent 1.32vw),
+    radial-gradient(circle at 75% 21%,#9fd8ff38,transparent 9vw),
+    radial-gradient(circle at 12% 25%,#e7f2ffda .65px,transparent 1.25px) 0 0/103px 61px,
+    radial-gradient(circle at 47% 66%,#e3f8ffdb .5px,transparent 1px) 0 0/71px 123px,
+    radial-gradient(circle at 74% 14%,#d9f8ffa1 .6px,transparent 1.3px) 0 0/181px 81px,
+    linear-gradient(transparent 13%,#517bcd31 38%,transparent 68%);
+  mask-image:linear-gradient(black 20%,transparent 54%);
+}
+.flight-help {width:min(660px,92vw);}
+.flight-help details {border-top:1px solid #a7c4e02f;}
+.flight-help summary {cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 0;font-weight:650;}
+.flight-help summary::-webkit-details-marker {display:none;}
+.flight-help summary:after {content:"+";color:var(--orange);font-size:20px;line-height:1;}
+.flight-help details[open] summary:after {content:"−";}
+.flight-help li,.flight-help p {font-size:14px;line-height:1.5;color:#c6d6eb;margin:0 0 10px;}
+.flight-help ol {margin:0 0 16px;padding-left:22px;}
+.flight-help li::marker {color:var(--orange);}
+.crew-link {margin:10px 12px 0 0;}
+@media(max-width:1260px) {
+  .deck-header nav {gap:clamp(10px,1.6vw,20px);}
+  .deck-header nav > * {font-size:clamp(10px,1.1vw,14px);padding-inline:0;gap:5px;}
+}
+@media(max-width:850px) and (orientation:landscape) {
+  .deck-header nav {gap:1.6vw;}
+  .deck-header nav > * {font-size:clamp(9px,1.38vw,12px);letter-spacing:.03em;}
+  .wordmark strong {font-size:clamp(13px,2.35vw,19px);}
+  .wordmark svg {width:3.6vw;}
+  .mode strong {font-size:clamp(10px,1.72vw,14px);}
+}
+@media(max-width:640px) and (orientation:landscape) {
+  .wordmark strong {display:none;}
+  .wordmark svg {width:32px;}
+  .deck-header nav {gap:2.4vw;}
+}
+@media(any-pointer:coarse) and (orientation:landscape) {
+  #hud .pad-gun .heat-fill {
+    position:absolute;inset:0;display:grid;place-items:center;border-radius:50%;
+    color:#ff514a;background:linear-gradient(#831225bb,#630719ba);
+    clip-path:inset(calc(100% - var(--gun-heat)) 0 0);
+    transition:clip-path 110ms linear;
+  }
+  #hud .pad-gun[data-held],#hud .pad-gun:enabled:active {background:#06162dc9;box-shadow:0 0 12px #f6665355;}
+  #hud .pad-gun[data-hot] {background:#bd1526ed;border-color:#ff6962;box-shadow:0 0 19px #ff283880;}
+  #hud .pad-gun[data-hot] .heat-fill {background:#b20e21;color:#ff8275;transition:none;}
+  #hud .pad-gun[data-hot] span {color:white;background:#9b0f22;}
+  #hud .pad[data-empty] {opacity:1;color:#ff9b97;border-color:#ff77759e;background:#410f23a6;box-shadow:none;}
+  #hud .pad[data-empty] span {background:#4b1322e0;}
+}
+.evasion-lesson {
+  position:absolute;left:50%;top:18%;transform:translateX(-50%);overflow:hidden;
+  width:min(315px,44vw);padding:13px 12px 15px;border-radius:9px;
+  border:1px solid #ff956778;background:linear-gradient(135deg,#341d24ec,#06152cf5);
+  color:white;box-shadow:0 6px 24px #08132936;text-align:center;
+  --cue:#ff9567;
+}
+.evasion-lesson[data-close] {--cue:#fff1a1;background:#681829ee;border-color:var(--cue);}
+.evasion-lesson small {font:700 11px monospace;color:var(--cue);letter-spacing:.09em;}
+.evasion-lesson strong {display:block;font:850 italic clamp(19px,2vw,28px)/1.2 Archivo,sans-serif;margin:4px 0;}
+.evasion-lesson span {display:block;font:500 13px/1.35 Archivo,sans-serif;color:#e1efff;}
+.evasion-lesson i {position:absolute;left:0;bottom:0;height:3px;background:var(--cue);}
+.evasion-lesson .touch-cue {display:none;}
+@media(any-pointer:coarse) {
+  .evasion-lesson .touch-cue {display:block;}
+  .evasion-lesson .key-cue {display:none;}
+  #hud .pad-flare[data-cue] {background:#d84122;color:white;border-color:#fff4af;box-shadow:0 0 0 4px #ffe58baa,0 0 22px #ff5b2c;}
+}
+@media(max-height:540px) {
+  .evasion-lesson {top:19%;padding:6px 8px 9px;width:min(285px,41vw);}
+  .evasion-lesson strong {margin:1px 0;font-size:17px;}
+  .evasion-lesson small {font-size:9px;}
+  .evasion-lesson span {font-size:11px;}
 }

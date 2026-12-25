@@ -1,5 +1,5 @@
 import { collectPower, crewPowerGates } from '../shared/power-rules.js';
-import { BOT_HULL, CREW_RESCUE_SECONDS, CANNON_DAMAGE, MISSILE_DAMAGE, createRearmRings, hitSegment, rearmThroughRing } from '../shared/combat-rules.js';
+import { APPROACH_SECONDS, battleSpawn, BOT_HULL, CREW_RESCUE_SECONDS, CANNON_DAMAGE, MISSILE_DAMAGE, createRearmRings, hitSegment, rearmThroughRing } from '../shared/combat-rules.js';
 import {
   add,
   CENTRAL_REFUEL_RADIUS,
@@ -19,7 +19,7 @@ import { newFlight, stepFlight } from './sim/flight.js';
 import { updateLock, updateWeapons, weapons } from './sim/mission.js';
 
 export const STEP = 1 / 40;
-export const ARENA_RADIUS = 1350;
+export const ARENA_RADIUS = 2700;
 export const OUTSIDE_SECONDS = 10;
 export const ARENA_CENTER = [0, 0, 0];
 const IDLE = {
@@ -67,16 +67,13 @@ export function normalizeInput(input) {
 }
 
 function spawn(pilot, map) {
-  const dir = pilot.team === 0 ? 1 : -1;
-  const x = (pilot.slot - 1.5) * 102;
-  const z = ARENA_CENTER[2] - dir * 460;
-  const altitude = Math.max(550, height(x, z, map) + 125);
-  if (pilot.flight) {
-    Object.assign(pilot.flight, newFlight(pilot.type, [x, altitude, z]), { recovered: true });
-  } else pilot.flight = newFlight(pilot.type, [x, altitude, z]);
-  pilot.flight.yaw = dir === 1 ? 0 : Math.PI;
+  const initial = !pilot.flight;
+  const { pos, yaw } = battleSpawn(map, pilot.team, (pilot.slot - 1.5) * 112);
+  if (initial) pilot.flight = newFlight(pilot.type, pos);
+  else Object.assign(pilot.flight, newFlight(pilot.type, pos), { recovered: true });
+  pilot.flight.yaw = yaw;
   pilot.outside = 0;
-  pilot.spawnShield = 1.6;
+  pilot.spawnShield = initial ? APPROACH_SECONDS : 1.6;
   pilot.refuelCooldown = 0;
   if (pilot.bot) pilot.flight.hull = pilot.flight.maxHull = pilot.botHull;
   pilot.armory.arms = weapons(pilot.type, pilot.bot ? 'full' : 'start');

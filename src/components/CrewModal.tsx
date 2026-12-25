@@ -108,7 +108,7 @@ export const CrewModal: React.FC<Props> = ({
             <h2>Online Play</h2>
             <p>
               Open the online build to get a temporary code and fly with friends. For offline
-              dogfights, use <strong>Skirmish</strong> from the hangar.
+              dogfights, use <strong>Team Battle</strong> from the hangar.
             </p>
           </>
         ) : !lobby && !profile ? (

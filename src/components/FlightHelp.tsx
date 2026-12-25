@@ -1,0 +1,95 @@
+import type { GameSettings } from '../engine/types';
+
+export function FlightHelp({ settings, close }: { settings: GameSettings; close: () => void }) {
+  const key = (action: keyof GameSettings['bindings']) => {
+    const value = settings.bindings[action];
+    return value === ' ' ? 'Space' : value.toUpperCase();
+  };
+  const topics = [
+    [
+      'How do I fly with a friend?',
+      [
+        'Open Crew in the online game. Share your six-digit pilot code and keep the tab open. Reloading changes the code.',
+        'Your friend enters the code and chooses Send Invite. Accept the invitation in Crew.',
+        'Choose Deathmatch or Crew vs Bots. Select your friend, then Create Lobby & Invite. Your friend selects Join. The host selects Start Match once everyone is ready.',
+      ],
+    ],
+    [
+      'Where should I start?',
+      [
+        'Try Free Flight to practice. Survival sends waves of enemies. Team Battle offers duels and team fights against bots. In these battles, use the first ten seconds to position yourself and line up a shot.',
+        'Choose Story above the aircraft for the campaign and the guided missile drill. Time Trials records your fastest route through the gates.',
+      ],
+    ],
+    [
+      'How do I steer and evade missiles?',
+      [
+        `Drag the left stick or use the arrow keys. You can also steer with ${key('left')} and ${key('right')}. Boost to close distance, brake to tighten your turn and roll to change your angle.`,
+        `When a missile approaches, bank left or right. Inside 640 m, tap Flare or press ${key('flare')}. Keep turning as the missile passes. Each charge releases three decoys.`,
+      ],
+    ],
+    [
+      'What do the weapon colors mean?',
+      [
+        `Hold Fire or ${key('gun')} for the cannon. The red fill shows heat. Release to cool down. Solid red means the gun is overheated.`,
+        `On mobile, use the circular arrows to swap weapons, then tap the launcher. Red means empty. Line up an enemy within 3 km and wait for green before firing a guided missile (${key('missile')}). Rockets (${key('rocket')}) fly straight, so aim ahead of moving planes.`,
+        'Start with two missiles and six rockets. Green rings refill missiles and flares. The central depot also restores rockets, fuel and hull.',
+      ],
+    ],
+    [
+      'How do bot difficulty and superpowers work?',
+      [
+        'Auto follows the mission or wave. Choose Easy, Medium, Hard or Legend for a fixed challenge. Harder pilots react sooner and dodge more often.',
+        'Turn on Superpowers before launch or play the dedicated mode. Fly through cyan for turbo, purple for invisibility or gold for invulnerability. Each lasts seven seconds.',
+      ],
+    ],
+    [
+      'Which settings affect how the jet flies?',
+      [
+        'Arcade is forgiving. Sim-Lite models energy loss and stalls. Raise sensitivity for quicker steering or invert pitch to reverse climb and dive. You can also rebind keys.',
+        'Weather changes light and visibility. Auto render detail adjusts resolution during flight. Choose a lower detail level for smoother play on slower phones.',
+      ],
+    ],
+    [
+      'Why can I hear music but no engine?',
+      [
+        'Check Engine & Tactical Audio and SFX Volume in Settings. Music has its own switch and volume. Engine sound starts in flight. Tap the game again after returning from another app.',
+        'On phones, turn to landscape. Use the fullscreen icon where supported. Returning to portrait stops solo play, but online matches keep running.',
+      ],
+    ],
+  ] as const;
+  return (
+    <div className="modal-backdrop" onClick={close}>
+      <section
+        className="modal-panel flight-help"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="help-title"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') close();
+        }}
+      >
+        <button autoFocus className="close-btn" aria-label="Close help" onClick={close}>
+          ×
+        </button>
+        <span className="eyebrow">PILOT GUIDE</span>
+        <h2 id="help-title">Help</h2>
+        {topics.map(([title, lines], i) => (
+          <details key={title} open={i === 0}>
+            <summary>{title}</summary>
+            {i === 0 ? (
+              <ol>
+                {lines.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ol>
+            ) : (
+              lines.map((line) => <p key={line}>{line}</p>)
+            )}
+          </details>
+        ))}
+      </section>
+    </div>
+  );
+}

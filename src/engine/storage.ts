@@ -119,6 +119,7 @@ export function loadPilotLog(): PilotLog {
   };
   try {
     const raw = JSON.parse(localStorage.getItem(LOG_KEY) || '{}');
+    if (raw.missileLessonSeen === true) result.missileLessonSeen = true;
     if (typeof raw.flightSeconds === 'number') result.flightSeconds = raw.flightSeconds;
     if (typeof raw.totalKills === 'number') result.totalKills = raw.totalKills;
     if (typeof raw.totalGroundKills === 'number') result.totalGroundKills = raw.totalGroundKills;

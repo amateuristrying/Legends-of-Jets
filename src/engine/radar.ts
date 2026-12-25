@@ -123,7 +123,9 @@ export class Radar {
 
   draw(flight: FlightState, mission: MissionState, map: number): void {
     const ctx = this.ctx;
-    const range = mission.arena ? 1560 : mission.phase === 'relay' ? 2400 : 880;
+    const approaching = mission.approachUntil && mission.time < mission.approachUntil;
+    const range = approaching ? 5100 : mission.phase === 'ambush' ? 3200 :
+      mission.arena ? mission.arena.radius + 250 : mission.phase === 'relay' ? 2400 : 880;
     const pixelsPerUnit = 78 / range;
     const screen = (pos: Vec3): [number, number, boolean] => {
       const x = (pos[0] - flight.pos[0]) * pixelsPerUnit;
@@ -286,6 +288,7 @@ export class Radar {
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(plane.yaw);
+      if (approaching || mission.phase === 'ambush') ctx.scale(.65, .65);
       ctx.fillStyle = plane.friendly ? '#84dcf6' : plane.isBoss ? '#ffae42' : hazard;
       ctx.beginPath();
       ctx.moveTo(0, -5);
@@ -467,11 +470,37 @@ export function drawCombatHud(
     ctx.stroke();
   }
 
+  // A small tracking diamond keeps the head-on missiles visible against clouds.
+  if (mission.phase === 'ambush') {
+    ctx.save();
+    ctx.lineJoin = 'round';
+    for (const shot of mission.shots) {
+      if (shot.kind !== 'enemyMissile' || !shot.target || shot.decoyed) continue;
+      const pixel = project(shot.pos, camera, width, height);
+      if (!pixel) continue;
+      const [x, y] = pixel;
+      const r = clamp(height * .014, 5, 12);
+      ctx.beginPath();
+      ctx.moveTo(x, y - r);
+      ctx.lineTo(x + r, y);
+      ctx.lineTo(x, y + r);
+      ctx.lineTo(x - r, y);
+      ctx.closePath();
+      ctx.strokeStyle = '#5c071fcc';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.strokeStyle = shot.visual ? '#ffbc68' : '#ff624b';
+      ctx.lineWidth = 1.7;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   // Main gun crosshair
   if (aim && mission.phase !== 'complete' && mission.mode !== 'timetrial') {
     const [x, y] = aim;
     const r = Math.max(7, height * 0.016);
-    const locked = mission.lockProgress >= 1;
+    const locked = mission.lockProgress >= 1 && mission.time >= (mission.approachUntil ?? 0);
     const lockColor = locked ? '#91ffaf' : '#ffd37a';
     ctx.strokeStyle = mission.target ? lockColor : '#b3efdbb3';
     ctx.lineWidth = 1.2;

@@ -1,3 +1,4 @@
+import { hangarDusk } from './lighting';
 import { patchSize, terrainPatch } from './terrain-mesh';
 import { sites } from '../../shared/regions.js';
 import { buildSite } from './scenery';
@@ -1417,6 +1418,7 @@ export class Renderer {
     const studio = Boolean(state.showroom);
     const portrait = innerWidth < 720 && innerHeight > innerWidth;
     this.uniform(jet, 'studio', Number(studio));
+    if (studio) this.uniform(jet, 'night', hangarDusk(time) * .78);
     // Shift the pivot slightly as the long nose swings across the frame.
     const drift = Math.min(0, camera.front[0]) * .105;
     this.uniform(jet, 'offset', !studio ? [0, 0] : portrait ? [.055 + drift, .15] : [.335 + drift, .135]);

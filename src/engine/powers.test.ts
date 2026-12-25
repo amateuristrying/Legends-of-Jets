@@ -99,6 +99,7 @@ describe('Superpowers', () => {
     expect(missile.decoyed).toBe(true);
     mission.shots = [];
     mission.phaseTime = 4;
+    mission.approachUntil = 0;
     const bot = mission.enemies[0];
     Object.assign(bot, { pos: add(flight.pos, [0, 0, -300]), yaw: 0, pitch: 0, gunBurst: 0 });
     stepAircraftAI(bot, mission, flight, 0, SIM_STEP);
@@ -156,6 +157,7 @@ describe('Recovery and bot tactics', () => {
     function burst(tier: BotDifficulty, distance: number) {
       const { mission, flight } = setup(0, tier);
       mission.phaseTime = 4;
+      mission.approachUntil = 0;
       flight.yaw = Math.PI / 2;
       const bot = mission.enemies[0];
       Object.assign(bot, { pos: add(flight.pos, [0, 0, -distance]), yaw: 0, pitch: 0, gunBurst: 0 });

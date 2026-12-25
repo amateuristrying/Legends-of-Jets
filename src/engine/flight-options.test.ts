@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CAMPAIGN_LEVELS } from './campaign';
-import { newFlight, SIM_STEP } from './flight';
-import { createMission, SKYLINE_START, stepMission } from './modes';
+import { newFlight, SIM_STEP, stepFlight } from './flight';
+import { battleSpawn } from '../../shared/combat-rules.js';
+import { createMission, hasApproach, SKYLINE_START, stepMission } from './modes';
 import { powerGates } from './powers';
 import { DEFAULT_PILOT_LOG, loadSettings, recordTrial, saveSettings, trialRecords } from './storage';
 import type { ControlInput, Vec3 } from './types';
@@ -43,7 +44,7 @@ describe('Hangar flight options', () => {
     'allows a pickup in %s without replacing its objectives',
     (mode) => {
       const flight = newFlight(0, [...SKYLINE_START]);
-      const settings = { levelId: 1, timeTrialCourse: 'skyline' as const };
+      const settings = { levelId: 2, timeTrialCourse: 'skyline' as const };
       const standard = createMission(mode, flight, settings);
       const mission = createMission(mode, flight, { ...settings, superpowers: true, botDifficulty: 'legend' });
       expect(standard.powerGates).toBeUndefined();
@@ -108,8 +109,17 @@ function expectDistinctBearings(origin: Vec3, gates: ReturnType<typeof powerGate
 describe('Scattered power hoops', () => {
   it('spreads pickups horizontally across both maps at every campaign start', () => {
     for (const level of CAMPAIGN_LEVELS) {
-      const flight = newFlight(0, level.spawnPos);
+      const entry = hasApproach('story', level) ? battleSpawn(level.map, 0) : null;
+      const flight = newFlight(0, entry?.pos ?? level.spawnPos);
+      if (entry) flight.yaw = entry.yaw;
       const mission = createMission('story', flight, { levelId: level.id, superpowers: true });
+      if (level.archetype === 'dead-air') {
+        expect(mission.powerGates).toEqual([]);
+        for (let i = 0; i < 16 / SIM_STEP && !mission.powerGates?.length; i++) {
+          stepFlight(flight, idle, level.map, SIM_STEP);
+          stepMission(mission, flight, idle, level.map, SIM_STEP);
+        }
+      }
       const gates = mission.powerGates!;
       expect(gates).toHaveLength(15);
       expectDistinctBearings(flight.pos, gates);

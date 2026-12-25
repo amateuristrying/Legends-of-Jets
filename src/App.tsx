@@ -1,8 +1,10 @@
+import { hangarDusk } from './engine/lighting';
+import { FlightHelp } from './components/FlightHelp';
 import { FlightResolution } from './engine/resolution';
 import { PhotoMode } from './components/PhotoMode';
 import { drawFlightCues } from './engine/instruments';
 import { TouchControls } from './components/TouchControls';
-import { CREW_RESCUE_SECONDS, DIFFICULTY_LABELS, STARTING_AMMO } from '../shared/combat-rules.js';
+import { battleSpawn, CREW_RESCUE_SECONDS, DIFFICULTY_LABELS, STARTING_AMMO } from '../shared/combat-rules.js';
 import { RegionChart } from './components/RegionChart';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
@@ -42,7 +44,7 @@ import { drawCockpit } from './engine/cockpit';
 import { drawCombatHud, Radar } from './engine/radar';
 import { BOSS_PROFILE_LABELS, missileWarning } from './engine/combat';
 import { CAMPAIGN_LEVELS, getCampaignLevel, RELAYS, relayPosition } from './engine/campaign';
-import { createMission, selectRelay, stepMission, gateYaw, SKYLINE_START } from './engine/modes';
+import { createMission, hasApproach, lessonFrame, selectRelay, stepMission, gateYaw, SKYLINE_START } from './engine/modes';
 import { TacticalAudio } from './engine/audio';
 import { Soundtrack } from './engine/soundtrack';
 import {
@@ -73,6 +75,7 @@ type ModalId =
   | 'planes'
   | 'settings'
   | 'campaign'
+  | 'help'
   | 'skirmish'
   | 'powers'
   | 'timetrial'
@@ -110,6 +113,7 @@ interface HudSnapshot {
   kills: number;
   hostilesLeft: number;
   missileAlert: boolean;
+  lesson?: MissionState['lesson'];
   objective: string;
   radio: string;
   phase: MissionState['phase'];
@@ -210,6 +214,7 @@ export const App: React.FC = () => {
   const [scene, setScene] = useState<'hangar' | 'flight'>('hangar');
   const [modeIndex, setModeIndex] = useState(0);
   const orbit = useRef(0);
+  const alpine = useRef<HTMLDivElement>(null);
   const photo = useRef({...DEFAULT_PHOTO});
   const savePhoto = useRef(false);
   const stick = useRef<[number,number]>([0,0]);
@@ -294,15 +299,16 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  const activateAudio = useCallback(() => {
+  const activateAudio = useCallback((fromGesture = true) => {
     if (blockedRef.current || document.hidden) return;
     const music = musicRef.current;
     music?.sync();
     if (!settingsRef.current.sound && !music?.needsGain && !audioRef.current) return;
     try {
       const audio = (audioRef.current ??= new TacticalAudio());
-      if (audio.context.state !== 'running') void audio.context.resume().catch(() => {});
-      music?.connectVolume(audio.context);
+      audio.resume(fromGesture);
+      // Leave the streaming element independent while Web Audio is blocked.
+      if (audio.context.state === 'running') music?.connectVolume(audio.context);
     } catch {
       /* audio optional */
     }
@@ -317,18 +323,24 @@ export const App: React.FC = () => {
     const onGesture = (event: Event) => {
       // Let the speaker's click handler unlock OR mute, never both in one tap.
       if (event.target instanceof Element && event.target.closest('[data-audio-toggle]')) return;
-      activateAudio();
+      activateAudio(event.type !== 'pointerdown' || (event as PointerEvent).pointerType !== 'touch');
     };
-    document.addEventListener('visibilitychange', music.sync);
+    const recover = () => {
+      music.sync();
+      if (!document.hidden && !blockedRef.current) audioRef.current?.resume();
+    };
+    document.addEventListener('visibilitychange', recover);
     window.addEventListener('pagehide', music.pause);
-    window.addEventListener('pageshow', music.sync);
-    const gestures = ['pointerdown', 'pointerup', 'touchend', 'keydown'];
+    window.addEventListener('pageshow', recover);
+    window.addEventListener('focus', recover);
+    const gestures = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
     for (const event of gestures) window.addEventListener(event, onGesture, { capture: true, passive: true });
     return () => {
       for (const event of gestures) window.removeEventListener(event, onGesture, true);
-      document.removeEventListener('visibilitychange', music.sync);
+      document.removeEventListener('visibilitychange', recover);
       window.removeEventListener('pagehide', music.pause);
-      window.removeEventListener('pageshow', music.sync);
+      window.removeEventListener('pageshow', recover);
+      window.removeEventListener('focus', recover);
       music.pause();
       audioRef.current?.dispose();
       audioRef.current = null;
@@ -337,7 +349,8 @@ export const App: React.FC = () => {
 
   React.useLayoutEffect(() => {
     musicRef.current?.update(settingsRef.current, scene === 'flight', blocked);
-  }, [blocked, scene, settings.music, settings.musicVolume]);
+    if (!blocked && !document.hidden && (settings.sound || settings.music)) audioRef.current?.resume();
+  }, [blocked, scene, settings.music, settings.musicVolume, settings.sound]);
 
   const activeMap = useCallback((): number => {
     const m = missionRef.current;
@@ -403,7 +416,10 @@ export const App: React.FC = () => {
       resetTerrainDamage();
 
       let position: Vec3;
-      if (mode === 'story' && lvl) {
+      const entry = hasApproach(mode, lvl) && mode !== 'crew' ? battleSpawn(map, 0) : null;
+      if (entry) {
+        position = entry.pos;
+      } else if (mode === 'story' && lvl) {
         position = [...lvl.spawnPos] as Vec3;
       } else if (opts?.timeTrialCourse === 'skyline') {
         position = [...SKYLINE_START];
@@ -413,8 +429,6 @@ export const App: React.FC = () => {
         position = [GLACIER_VAULT.x, GLACIER_VAULT.tunnelAltitude, GLACIER_VAULT.z - 420];
       } else if (opts?.river) {
         position = [-240, 85, -1300];
-      } else if (mode === 'skirmish' || mode === 'powers') {
-        position = map === 2 ? [-240, 580, -1080] : map === 0 ? [0, 690, -680] : [-420, 690, -640];
       } else {
         position = map === 2 ? [-236, 370, -1430] : map === 0 ? [0, 560, -1460] : [-290, 580, -1050];
       }
@@ -441,11 +455,13 @@ export const App: React.FC = () => {
             gLoad: ownCrew.flight.gLoad ?? 1,
           }
         : newFlight(settingsRef.current.plane, position);
+      if (entry) f.yaw = entry.yaw;
       flightRef.current = f;
       prevFlightRef.current = { ...f, pos: [...f.pos] as Vec3 };
       setNewlyUnlockedPlanes([]);
 
       const m = createMission(mode, f, {
+        teachEvade: !pilotLogRef.current.missileLessonSeen,
         superpowers: mode === 'crew' ? crewLatestRef.current?.rules.superpowers : settingsRef.current.superpowers,
         botDifficulty: mode === 'crew' ? crewLatestRef.current?.rules.difficulty : settingsRef.current.botDifficulty,
         levelId: opts?.levelId,
@@ -1025,16 +1041,27 @@ export const App: React.FC = () => {
               }
             }
           } else {
-            accumulator += dt;
+            accumulator += lessonFrame(m, dt);
             while (accumulator >= SIM_STEP) {
               prevFlightRef.current = { ...f, pos: [...f.pos] as Vec3 };
               const cmd = sampleInput();
               const warningBefore = missileWarning(m, f);
-              stepFlight(f, cmd, curMap, SIM_STEP, settingsRef.current.flightModel);
+              const lessonBefore = m.lesson;
+              const wingmen = m.allies.length;
+              const formation = m.phase === 'ambush' && !m.intro?.launched;
+              stepFlight(f, formation ? {} : cmd, curMap, SIM_STEP, settingsRef.current.flightModel);
               const ev = stepMission(m, f, cmd, curMap, SIM_STEP, lockView, prevFlightRef.current.pos);
 
+              if (lessonBefore && !m.lesson && m.phase === 'combat') {
+                setPilotLog(prev => {
+                  const next = { ...prev, missileLessonSeen: true };
+                  savePilotLog(next);
+                  return next;
+                });
+              }
               const aud = audioRef.current;
               if (aud) {
+                if (formation && m.allies.length < wingmen) aud.feedback('boom', settingsRef.current);
                 if (ev.firedGun) aud.feedback('gun', settingsRef.current);
                 if (ev.firedMissile) aud.feedback('missile', settingsRef.current);
                 if (ev.firedRocket) aud.feedback('rocket', settingsRef.current);
@@ -1104,6 +1131,10 @@ export const App: React.FC = () => {
               }
               rememberPlayerTrail(f, simTimeRef.current);
               accumulator -= SIM_STEP;
+              if (!lessonBefore && m.lesson) {
+                accumulator = 0;
+                break;
+              }
             }
           }
         }
@@ -1258,7 +1289,7 @@ export const App: React.FC = () => {
               : m.mode === 'powers'
                 ? 'WAVE ' + m.wave + '/' + m.maxWaves + ' · HOSTILES ' + m.enemies.length
               : m.mode === 'skirmish'
-                ? `SKIRMISH ${m.skirmishConfig?.preset.toUpperCase()} · HOSTILES ${m.enemies.length}`
+                ? `TEAM BATTLE ${m.skirmishConfig?.preset.toUpperCase()} · HOSTILES ${m.enemies.length}`
                 : m.mode === 'timetrial'
                   ? `TIME TRIAL · RING ${m.nextRingIndex}/${m.rings.length} · ${m.time.toFixed(2)}S`
                   : m.mode === 'survival'
@@ -1291,17 +1322,21 @@ export const App: React.FC = () => {
             missiles: m.arms.missiles,
             maxMissiles: m.arms.maxMissiles,
             rockets: m.arms.rockets,
-            locked: Boolean(m.target) && m.lockProgress >= 1,
+            locked: Boolean(m.target) && m.lockProgress >= 1 && m.time >= (m.approachUntil ?? 0),
             flareText: m.arms.flare > 0 ? `${m.arms.flare.toFixed(1)}S` : 'READY',
             flaresLeft: m.arms.flaresLeft,
             kills: m.kills + m.groundKills,
             hostilesLeft: m.enemies.length + activeGround,
+            lesson: m.lesson && { ...m.lesson },
             missileAlert:
               (m.mode === 'crew' ? Boolean(m.incoming) : missileWarning(m, f)) && f.death <= 0,
             objective: objText,
             radio: m.pickup && f.powers?.[m.pickup.power] && m.time - m.pickup.at < 2
               ? POWERS[m.pickup.power].name.toUpperCase() + ' • ' + POWER_DURATION + ' SECONDS'
-              : m.message,
+              : m.approachUntil && m.time < m.approachUntil
+                ? `APPROACH • Weapons in ${Math.ceil(m.approachUntil - m.time)}s`
+                : m.approachUntil && m.time < m.approachUntil + 2.5 ? 'WEAPONS LIVE • Lock within 3 km'
+                : m.message,
             phase: m.phase,
             chosenRelay: m.chosenRelay,
             killFeed: [...m.killFeed],
@@ -1346,7 +1381,11 @@ export const App: React.FC = () => {
         objects = [{type:id, livery:settingsRef.current.liveries[id], pos:[0,0,0], roll:.12+.042*Math.sin(preview.time*.69)}];
       }
 
-      const worldTime = inHangar ? (reducedMotion.matches ? preview.time : time) : simTimeRef.current;
+      const worldTime = inHangar ? preview.time : simTimeRef.current;
+      if (inHangar && alpine.current) {
+        const dusk = hangarDusk(worldTime).toFixed(3);
+        if (alpine.current.style.getPropertyValue('--dusk') !== dusk) alpine.current.style.setProperty('--dusk', dusk);
+      }
       const quality = settingsRef.current.quality;
       if (!inHangar && !modalRef.current && quality === 'auto') {
         autoResolution.update(frameDuration, innerWidth * devicePixelRatio);
@@ -1477,7 +1516,7 @@ export const App: React.FC = () => {
   return (
     <>
     <div ref={uiRef} inert={blocked} aria-hidden={blocked || undefined}>
-      {scene === 'hangar' && <div className="alpine" aria-hidden="true"/>}
+      {scene === 'hangar' && <div ref={alpine} className="alpine" aria-hidden="true"/>}
       <canvas id="scene" ref={sceneRef} aria-label="Flight world" />
       <canvas id="overlay" ref={overlayRef} aria-hidden="true" />
       <GameLoading ready={!loading} status={loadStatus} />
@@ -1704,7 +1743,25 @@ export const App: React.FC = () => {
             </div>
           </div>}
 
-          {hud.missileAlert && (
+          {hud.lesson && hud.missileAlert && (
+            <div className="evasion-lesson" role="status" data-close={hud.lesson.range <= 640 || undefined}>
+              <small>MISSILE INBOUND · {Math.round(hud.lesson.range)} M</small>
+              {hud.lesson.range > 640 ? (
+                <>
+                  <strong>Bank left or right</strong>
+                  <span>Keep turning. Wait for the flare cue.</span>
+                </>
+              ) : (
+                <>
+                  <strong className="touch-cue">Tap Flare now</strong>
+                  <strong className="key-cue">Press {formatBindingKey(settings.bindings.flare)} now</strong>
+                  <span>Keep turning until the missile passes.</span>
+                </>
+              )}
+              <i style={{ width: Math.min(100, hud.lesson.range / 16) + '%' }} />
+            </div>
+          )}
+          {hud.missileAlert && !hud.lesson && (
             <div id="missile-warning" role="alert">
               MISSILE INBOUND
               <span>
@@ -1760,7 +1817,9 @@ export const App: React.FC = () => {
             rockets={hud.rockets}
             missiles={hud.missiles}
             locked={hud.locked}
+            flareCue={Boolean(hud.lesson && hud.lesson.range <= 640)}
             flareReady={hud.flaresLeft > 0 && hud.flareText === 'READY'}
+            heat={hud.heat}
             overheated={hud.overheated}
             steer={(x,y)=>{stick.current=[x,y];}}
             hold={(action,down)=>{
@@ -1777,6 +1836,7 @@ export const App: React.FC = () => {
       )}
 
       {/* ==================== MODALS ==================== */}
+      {modal === 'help' && <FlightHelp settings={settings} close={() => setModal(null)} />}
       {modal === 'campaign' && (
         <CampaignModal
           settings={settings}
@@ -1945,8 +2005,8 @@ export const App: React.FC = () => {
             <button className="close-btn" aria-label="Close dialog" onClick={() => setModal(null)}>
               ×
             </button>
-            <span className="eyebrow">{modal === 'powers' ? 'THREE WAVES • WEAPONS RELOAD EACH WAVE' : 'OFFLINE DOGFIGHT VS SMART BOTS'}</span>
-            <h2>{modal === 'powers' ? 'Superpowers' : 'Skirmish Setup'}</h2>
+            <span className="eyebrow">{modal === 'powers' ? 'THREE WAVES • WEAPONS RELOAD EACH WAVE' : 'FLY SOLO OR WITH AI WINGMEN'}</span>
+            <h2>{modal === 'powers' ? 'Superpowers' : 'Team Battle'}</h2>
             {(modal === 'powers' || settings.superpowers) && <div className="power-guide">
               <p>Fly through a hoop for seven seconds of power. Combine different colors.</p>
               {POWER_NAMES.map(key => <div key={key}>
@@ -2014,8 +2074,9 @@ export const App: React.FC = () => {
                 ))}
               </div>
             </div>
+            {modal === 'skirmish' && <button className="secondary crew-link" onClick={() => setModal('crew')}>Play with friends in Crew</button>}
             <button className="primary start-dogfight" onClick={() => launchMode(modal, { skirmish: skirmishCfg })}>
-              Launch {modal === 'powers' ? 'Superpowers' : 'Skirmish'}
+              Launch {modal === 'powers' ? 'Superpowers' : 'Team Battle'}
             </button>
           </div>
         </div>
@@ -2085,7 +2146,7 @@ export const App: React.FC = () => {
             <button className="close-btn" aria-label="Close dialog" onClick={() => setModal(null)}>
               ×
             </button>
-            <span className="eyebrow">{missionRef.current?.mode.toUpperCase()}</span>
+            <span className="eyebrow">{missionRef.current?.mode === 'skirmish' ? 'TEAM BATTLE' : missionRef.current?.mode.toUpperCase()}</span>
             <h2>Flight Paused</h2>
             <p>{buildFlightHelpText(settings, hasGamepad)}.</p>
             <div className="btn-row">

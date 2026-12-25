@@ -11,6 +11,8 @@ interface Props {
   missiles: number;
   locked: boolean;
   flareReady: boolean;
+  flareCue?: boolean;
+  heat: number;
   overheated: boolean;
   steer: (x: number, y: number) => void;
   hold: (action: Held, down: boolean) => void;
@@ -82,11 +84,14 @@ export function TouchControls({
   missiles,
   locked,
   flareReady,
+  flareCue,
+  heat,
   overheated,
   steer,
   hold,
   press,
 }: Props) {
+  const heatPct = overheated ? 100 : Math.round(Math.min(1, Math.max(0, heat)) * 100);
   const [weapon, setWeapon] = useState<Launcher>('rocket');
   const other = weapon === 'rocket' ? 'missile' : 'rocket';
   const ammo = { rocket: rockets, missile: missiles };
@@ -147,6 +152,8 @@ export function TouchControls({
       <button
         className={'pad pad-' + action}
         aria-label={action === 'gun' ? 'Fire gun' : label}
+        style={action === 'gun' ? { '--gun-heat': heatPct + '%' } as React.CSSProperties : undefined}
+        aria-description={action === 'gun' ? (overheated ? 'Overheated' : 'Heat ' + heatPct + '%') : undefined}
         data-hot={(action === 'gun' && overheated) || undefined}
         onPointerDown={(e) => {
           if (e.button !== 0 || heldBy.current.has(action)) return;
@@ -160,7 +167,8 @@ export function TouchControls({
         onLostPointerCapture={release}
       >
         {icon(action)}
-        <span>{label}</span>
+        {action === 'gun' && <i aria-hidden="true" className="heat-fill">{icon('gun')}</i>}
+        <span>{action === 'gun' && overheated ? 'Hot' : label}</span>
       </button>
     );
   }
@@ -214,13 +222,14 @@ export function TouchControls({
         </button>
         {!race && (
           <>
-            <button className="pad pad-flare" data-cooling={!flareReady || undefined} {...tap('flare')}>
+            <button className="pad pad-flare" data-cue={flareCue || undefined} data-cooling={!flareReady || undefined} {...tap('flare')}>
               {icon('flare')}
               <span>Flare</span>
             </button>
             {held('gun', 'Fire')}
             <button
               className="pad pad-launch"
+              data-empty={ammo[weapon] === 0 || undefined}
               data-locked={(weapon === 'missile' && locked) || undefined}
               disabled={ammo[weapon] === 0}
               aria-label={`Launch ${weapon}, ${ammo[weapon]} remaining`}
@@ -234,6 +243,7 @@ export function TouchControls({
             <button
               className="pad pad-swap"
               aria-label={`Switch to ${other}s, ${ammo[other]} remaining`}
+              data-empty={ammo[other] === 0 || undefined}
               data-suggest={(ammo[weapon] === 0 && ammo[other] > 0) || undefined}
               {...tap('swap')}
             >

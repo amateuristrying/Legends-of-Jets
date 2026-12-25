@@ -234,6 +234,9 @@ export interface CampaignLevel {
 }
 
 export interface MissionState {
+  approachUntil?: number;
+  intro?: { teach: boolean; launched?: boolean; hit?: boolean };
+  lesson?: { elapsed: number; range: number };
   mode: GameMode;
   botDifficulty?: BotDifficulty;
   levelId?: number;
@@ -350,6 +353,7 @@ export interface LevelRecord {
 }
 
 export interface PilotLog {
+  missileLessonSeen?: boolean;
   flightSeconds: number;
   totalKills: number;
   totalGroundKills: number;

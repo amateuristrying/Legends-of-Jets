@@ -1,4 +1,5 @@
-import { CANNON_DAMAGE, CANNON_SPEED, MISSILE_DAMAGE, weaponState, cannonLead, hitSegment, stepFlarePattern, trackLock } from '../../shared/combat-rules.js';
+import { formAmbush, stepAmbush } from '../../shared/dead-air.js';
+import { CANNON_DAMAGE, CANNON_SPEED, MISSILE_DAMAGE, MISSILE_SPEED, MISSILE_LIFE, ROCKET_SPEED, ROCKET_LIFE, weaponState, cannonLead, hitSegment, stepFlarePattern, trackLock } from '../../shared/combat-rules.js';
 import {
   add,
   CENTRAL_REFUEL_RADIUS,
@@ -49,11 +50,11 @@ function formationAircraft(type, pos, friendly, index) {
   };
 }
 
-function squadron(flight, count, rear) {
+function squadron(flight, count) {
   return Array.from({ length: count }, (_, index) =>
     formationAircraft(
       index % 3,
-      add(flight.pos, [(index - (count - 1) / 2) * 70, (index % 3 - 1) * 25, rear ? -285 - index * 33 : 470 + index * 30]),
+      add(flight.pos, [(index - (count - 1) / 2) * 70, (index % 3 - 1) * 25, 470 + index * 30]),
       false,
       index
     )
@@ -61,7 +62,10 @@ function squadron(flight, count, rear) {
 }
 
 export function newMission(mode, flight) {
+  const enemies = mode === 'story' ? squadron(flight, 5) : [];
+  if (enemies.length) formAmbush(enemies, flight);
   return {
+    intro: { teach: false },
     mode,
     phase: mode === 'story' ? 'ambush' : 'free-flight',
     time: 0,
@@ -72,7 +76,7 @@ export function newMission(mode, flight) {
     refuelCooldown: 0,
     allies: mode === 'story' ? [-1, 1].map((side, i) =>
       formationAircraft(i, add(flight.pos, [side * 60, 1, 46]), true, i)) : [],
-    enemies: mode === 'story' ? squadron(flight, 5, true) : [],
+    enemies,
     shots: [],
     effects: [],
     arms: weapons(flight.type),
@@ -171,7 +175,7 @@ export function updateWeapons(mission, flight, command, map, dt) {
     else {
       arms.missiles--;
       arms.missileDelay = 0.45;
-      mission.shots.push({ kind: 'missile', pos: muzzle, velocity: scale(norm(sub(target.pos, muzzle)), 355), life: 5.0, size: 5.2, target, damage: MISSILE_DAMAGE });
+      mission.shots.push({ kind: 'missile', pos: muzzle, velocity: scale(norm(sub(target.pos, muzzle)), MISSILE_SPEED), life: MISSILE_LIFE, size: 5.2, target, damage: MISSILE_DAMAGE });
     }
   }
 
@@ -181,7 +185,7 @@ export function updateWeapons(mission, flight, command, map, dt) {
     } else {
       arms.rockets--;
       arms.rocketDelay = 0.22;
-      mission.shots.push({ kind: 'rocket', pos: muzzle, velocity: scale(nose, 520), life: 2.8, size: 4.4, damage: 95 });
+      mission.shots.push({ kind: 'rocket', pos: muzzle, velocity: scale(nose, ROCKET_SPEED), life: ROCKET_LIFE, size: 4.4, damage: 95 });
     }
   }
 
@@ -192,39 +196,13 @@ export function updateWeapons(mission, flight, command, map, dt) {
     (pos, velocity, life, size) => effect(mission, 'flare', pos, velocity, life, size));
 }
 
-function updateAmbush(mission, flight) {
-  for (const ally of mission.allies) {
-    const side = [Math.cos(flight.yaw), 0, -Math.sin(flight.yaw)];
-    ally.pos = add(flight.pos, add(scale(side, ally.index ? 57 : -57), scale(forward(flight.yaw), 47)));
-    ally.yaw = flight.yaw;
-    ally.pitch = flight.pitch * 0.6;
-    ally.roll = flight.roll * 0.6;
-  }
-  if (mission.phaseTime >= 0.22 && !mission.ambushVisual) {
-    mission.ambushVisual = true;
-    tell(mission, 'WING TWO • Five contacts, six o’clock!');
-    for (const [index, ally] of mission.allies.entries()) {
-      const origin = mission.enemies[index * 3].pos;
-      mission.shots.push({ kind: 'enemyMissile', pos: origin, velocity: scale(norm(sub(ally.pos, origin)), 510), target: ally, visual: true, life: 1.45, size: 5 });
-    }
-  }
-  if (mission.phaseTime >= 1 && mission.allies.length === 2) {
-    const ally = mission.allies.shift();
-    burst(mission, ally.pos);
-    tell(mission, 'WING TWO • I’m hit!');
-  }
-  if (mission.phaseTime >= 1.82 && mission.allies.length === 1) {
-    const ally = mission.allies.shift();
-    burst(mission, ally.pos);
-    mission.phase = 'combat';
-    mission.phaseTime = 0;
-    tell(mission, 'WING THREE LOST • Clear all five hostiles');
-  }
-}
-
 function updateEnemy(enemy, mission, flight, map, dt) {
+  if (mission.phase === 'ambush') {
+    enemy.pos = add(enemy.pos, scale(forward(enemy.yaw), enemy.speed * dt));
+    return;
+  }
   const offset = enemy.index * 1.27 + mission.time * (0.24 + enemy.index * 0.012);
-  const orbit = mission.phase === 'ambush' ? [0, 0, -220] :
+  const orbit =
     [Math.sin(offset) * (170 + enemy.index * 20), Math.cos(offset * 0.8) * 53, Math.cos(offset) * (240 + enemy.index * 11)];
   const target = add(flight.pos, orbit);
   target[1] = Math.max(target[1], height(target[0], target[2], map) + 67, 85);
@@ -258,7 +236,7 @@ function updateShots(mission, flight, map, dt) {
     const target = shot.target;
     if (target) {
       const speed = Math.hypot(...shot.velocity);
-      const guidance = Math.min(1, dt * (shot.kind === 'missile' ? 4.8 : 2.6));
+      const guidance = shot.visual ? 1 : Math.min(1, dt * (shot.kind === 'missile' ? 4.8 : 2.6));
       const goal = norm(sub(target.pos, shot.pos));
       shot.velocity = scale(norm(add(scale(shot.velocity, (1 - guidance) / speed), scale(goal, guidance))), speed);
     }
@@ -267,7 +245,11 @@ function updateShots(mission, flight, map, dt) {
     if (solidAt(...shot.pos, map)) { shot.life = 0; continue; }
     if (shot.kind === 'enemyMissile') {
       if (shot.visual) {
-        if (target && distance(target.pos, shot.pos) < 13) shot.life = 0;
+        if (target && hitSegment(target.pos, previous, shot.pos, 13)) {
+          shot.life = 0;
+          target.hp = 0;
+          burst(mission, target.pos);
+        }
         continue;
       }
       const arms = mission.arms;
@@ -278,7 +260,8 @@ function updateShots(mission, flight, map, dt) {
         continue;
       }
       if (target && !flight.death && distance(shot.pos, flight.pos) < 15) {
-        flight.hull = Math.max(0, flight.hull - 36);
+        if (mission.phase === 'ambush') mission.intro.hit = true;
+        flight.hull = Math.max(0, flight.hull - (shot.damage || 36));
         if (!flight.hull) flight.death = 1.45;
         burst(mission, shot.pos);
         shot.life = 0;
@@ -302,6 +285,7 @@ function updateShots(mission, flight, map, dt) {
   }
   mission.shots = mission.shots.filter(shot => shot.life > 0 && (shot.target?.hp === undefined || shot.target.hp > 0));
   mission.enemies = mission.enemies.filter(enemy => enemy.hp > 0);
+  mission.allies = mission.allies.filter(ally => ally.hp > 0);
 }
 
 export function stepMission(mission, flight, command, map, dt) {
@@ -333,9 +317,10 @@ export function stepMission(mission, flight, command, map, dt) {
     tell(mission, map === 2 ? 'ALDER RIVER DEPOT • Refueled, repaired and rearmed' : 'VOLCANO CORE DEPOT • Fuel 100%, Hull repaired & Weapons rearmed!');
   }
 
-  if (mission.phase === 'ambush') updateAmbush(mission, flight);
-  updateLock(mission, mission.enemies.filter(enemy => enemy.hp > 0), flight, map, dt);
-  updateWeapons(mission, flight, command, map, dt);
+  if (mission.phase === 'ambush') stepAmbush(mission, flight, tell);
+  const inFormation = mission.phase === 'ambush';
+  updateLock(mission, inFormation ? [] : mission.enemies.filter(enemy => enemy.hp > 0), flight, map, dt);
+  updateWeapons(mission, flight, inFormation ? { flare: mission.intro.launched && command.flare } : command, map, dt);
   for (const enemy of mission.enemies) updateEnemy(enemy, mission, flight, map, dt);
   updateShots(mission, flight, map, dt);
   if (mission.target?.hp <= 0) {

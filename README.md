@@ -15,9 +15,12 @@ These previews use the game’s aircraft and terrain rendered offscreen with the
 Drag the aircraft to inspect it. Use the arrows to cycle through your unlocked fleet. Each plane remembers its own livery. The hangar and flight renderer share the same WebGL2 aircraft geometry, including reflective glass, wing panels and animated exhaust.
 
 - Choose **Bots** in the hangar for modes with opponents. **Auto** keeps the normal difficulty progression. **Easy**, **Medium**, **Hard** and **Legend** set a fixed level across waves and retries.
-- Turn **Superpowers** on for Campaign, Skirmish, Time Trials, Survival or Free Flight. The hangar remembers both settings. The three-wave Superpowers mode always has hoops, even if the switch is off elsewhere.
+- Turn **Superpowers** on for Campaign, Team Battle, Time Trials, Survival or Free Flight. The hangar remembers both settings. The three-wave Superpowers mode always has hoops, even if the switch is off elsewhere.
 - Crew hosts can choose powers and bot difficulty when creating a match. Everyone plays by the host’s rules. Hoops are spread at least 480 m apart and recharge independently for each pilot. Powered Time Trials have separate records and splits.
-- Select a mode and choose **Play**. The campaign opens at your first unfinished mission.
+- **Survival** is selected on launch. The other cards are **Free Flight**, **Superpowers**, **Time Trials** and **Team Battle**. Open **Story** for the campaign, or **Help** for controls, settings and Crew invitations. The hangar cycles between day and night independently of your flight weather.
+- In Survival, Team Battle, Superpowers, Crew and open combat story missions, both sides start in opposite corners. Fly into position during the ten-second approach. Guided missiles can lock within 3 km. Rockets fly straight for up to 3.6 km, so lead a moving target.
+- In Story mission 1, watch the incoming contacts on radar. On your first encounter, the game pauses for one second, then slows down. Turn left or right and release a flare when the missile is within 640 m.
+- On touch screens, the Fire button fills red as the cannon heats up. Solid red means the gun must cool down. A red tint on either ordnance button means that weapon is empty.
 - For a first flight, try **Time Trials → Skyline Sprint**. Fly through ten gold gates above Ember Canyon. White gates show upcoming turns. Each split compares against the corresponding checkpoint in your fastest completed run.
 - On phones, turn to landscape and tap the fullscreen icon in the hangar or flight HUD. If the browser blocks fullscreen, try adding the game to your home screen. Returning to portrait pauses solo play. Online Crew matches keep running.
 - Drag the left stick to steer. You can hold **Fire** for the cannon while steering and holding **Boost** or **Brake**. Tap **Roll** or **Flare** for a single maneuver.
@@ -36,7 +39,7 @@ Open the region selector above the mode cards. The numbered relief charts match 
 - **Ember Canyon** features Copper Relay, the Echo Array satellite dish and a steel bridge at Red Narrows. Ashmouth Caldera has four volcanic tunnels.
 - **Frostline Reach** features Winterhold Castle above Glacier Vault, Northwatch lighthouse and Polar Station. The open castle courtyard leads into the vault skylight.
 - **Verdant Vale** follows the Alder River past Canopy Labs and two forest relay towers. Choose **Launch Alder River Run** for an 85 m approach under the 1,060 m suspension bridge. Bank right after passing the deck to follow the river.
-- All three regions support Free Flight, Survival, Skirmish, Superpowers and Crew. Campaign missions and Time Trials keep their original locations.
+- All three regions support Free Flight, Survival, Team Battle, Superpowers and Crew. Campaign missions and Time Trials keep their original locations.
 
 Terrain generation and landmark collision boundaries are shared by the client and Crew server. The browser instances a single pine mesh across the valley and caches a depth map for shadows.
 
@@ -63,12 +66,12 @@ Terrain generation and landmark collision boundaries are shared by the client an
 
 ### Game Modes
 * **30-Level Campaign (5 Acts)**: *Act I: Dead Air*, *Act II: Northern Crossing*, *Act III: Scorched Horizon*, *Act IV: Arctic Siege*, and *Act V: Legends of the Sky* — spanning 11 mission archetypes including canyon dogfights, Ridge Station defense, tunnel runs, low-ceiling stealth, convoy escort extraction, SEAD ground strikes, relay blitz, survival waves, and 5 distinct Ace Boss encounters (`CINDER-1`, `GLACIER-1`, `PYRE`, `SUBZERO`, `SOVEREIGN`).
-* **Bot Skirmish** supports `1v1`, `1v3`, `2v2`, and `3v3` on all three maps in five weather and lighting presets. Choose Easy, Medium, Hard or Legend. Legend pilots lead their shots, pursue your tail and break away from incoming missiles.
+* **Team Battle** supports `1v1`, `1v3`, `2v2`, and `3v3` on all three maps in five weather and lighting presets. Choose Easy, Medium, Hard or Legend. Legend pilots lead their shots, pursue your tail and break away from incoming missiles.
 * **Superpowers** uses the same matchups across three waves. Fly through cyan hoops for Turbo, purple for Invisibility or gold for Immortality. Each lasts seven seconds. Different powers stack and each hoop recharges in 14 seconds. Weapons reload between waves. Invisibility breaks missile guidance and hides you from bots. Immortality absorbs hits and protects against terrain collisions.
 * **Ring Time Trials**: Skyline Sprint and two 8-ring precision circuits through Ashmouth Caldera and Glacier Vault, with personal bests and split times.
 * **Endless Wave Survival**: Escalating hostile waves with mid-air rearm rings and the central volcano depot.
 * **Free Flight (*Endless*)**: Open exploration and practice across all three maps.
-* **Pilot recovery** shows the ejection, parachute and midair pickup. After a crash in Campaign, Time Trials or Survival, choose Retry or press `Space` to start a fresh run. Free Flight, Skirmish and Superpowers return you to the same sortie with brief spawn protection.
+* **Pilot recovery** shows the ejection, parachute and midair pickup. After a crash in Campaign, Time Trials or Survival, choose Retry or press `Space` to start a fresh run. Free Flight, Team Battle and Superpowers return you to the same sortie with brief spawn protection.
 * **Crew Multiplayer**: Authoritative server simulation (`server/sim/*`) synced across terrain, `[0, 0]` volcano tunnels, all 5 airframes, fuel/refuel, and rockets over WebSockets / Cloudflare Durable Objects.
 
 ---

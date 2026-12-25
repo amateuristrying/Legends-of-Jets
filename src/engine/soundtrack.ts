@@ -37,7 +37,8 @@ export class Soundtrack {
     if (!this.needsGain) return;
     const gain = context.createGain();
     gain.gain.value = this.level;
-    context.createMediaElementSource(this.track).connect(gain).connect(context.destination);
+    context.createMediaElementSource(this.track).connect(gain);
+    gain.connect(context.destination);
     this.gain = gain;
   }
 

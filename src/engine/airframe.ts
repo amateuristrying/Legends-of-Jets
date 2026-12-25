@@ -403,6 +403,7 @@ void main(){
   float spec=max(0.,dot(R,L));
   float day=1.-night*.63;
   vec3 sun=atmo==1||studio>.5?vec3(1.26,.91,.62):vec3(1.01,.99,.94);
+  if(studio>.5) sun=mix(sun,vec3(.49,.81,1.3),night);
   vec3 ambient=mix(vec3(.23,.285,.375),vec3(.77,.89,1.04),clamp(N.y*.65+.4,0.,1.));
   vec3 lit=albedo*(ambient+sun*max(0.,dot(N,L))*.78);
   lit+=gloss*(sun*(pow(spec,22.)*.62+pow(spec,126.)*2.3)+fres*vec3(.6,.81,1.));

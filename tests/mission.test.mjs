@@ -119,7 +119,7 @@ test('Dead Air progresses from a five-contact ambush through combat, jamming and
   const mission = newMission('story', flight);
   assert.equal(mission.allies.length, 2);
   assert.equal(mission.enemies.length, 5);
-  assert.ok(mission.enemies.every(enemy => enemy.pos[2] < flight.pos[2]));
+  assert.ok(mission.enemies.every(enemy => enemy.pos[2] > flight.pos[2]));
   const phases = new Set([mission.phase]);
   for (let frame = 0; frame < 120 * 85 && mission.phase !== 'relay'; frame++) {
     const command = mission.phase === 'combat' ? fight(flight, mission) : idle;

@@ -150,7 +150,7 @@ describe('Legends of Jets v1.0 Engine', () => {
     expect(mission.allies).toHaveLength(2);
     expect(mission.enemies).toHaveLength(5);
 
-    for (let i = 0; i < 240; i++) {
+    for (let i = 0; i < 18 / SIM_STEP && mission.phase === 'ambush'; i++) {
       stepMission(mission, flight, IDLE, 0, SIM_STEP);
     }
     expect(mission.phase).toBe('combat');
@@ -823,6 +823,7 @@ describe('Legends of Jets v1.0 Engine', () => {
     expect(boss.name).toBe('SOVEREIGN');
     expect(boss.bossProfile).toBe('sovereign');
     expect(boss.bossOverdrive).toBe(false);
+    mission.time = mission.phaseTime = 12;
     boss.hp = boss.maxHp * 0.4;
     stepAircraftAI(boss, mission, flight, lvl30.map, SIM_STEP);
     expect(boss.bossOverdrive).toBe(true);
@@ -865,7 +866,7 @@ describe('Legends of Jets v1.0 Engine', () => {
       const mission = createMission('story', flight, { levelId: lvl.id });
 
       if (archetype === 'dead-air') {
-        for (let i = 0; i < 240; i++) stepMission(mission, flight, IDLE, lvl.map, SIM_STEP);
+        for (let i = 0; i < 18 / SIM_STEP && mission.phase === 'ambush'; i++) stepMission(mission, flight, IDLE, lvl.map, SIM_STEP);
         mission.enemies = [];
         for (let i = 0; i < 280; i++) stepMission(mission, flight, IDLE, lvl.map, SIM_STEP);
         selectRelay(mission, RELAYS[0].id);

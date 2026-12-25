@@ -30,9 +30,9 @@ export const CAMPAIGN_LEVELS: CampaignLevel[] = [
     archetype: 'dead-air',
     difficulty: 'standard',
     briefing:
-      'Fly into Ember Canyon in a three-plane formation. Watch your six—unidentified Obsidian Wing contacts have been probing the Red Frontier.',
+      'Fly into Ember Canyon in a three-plane formation. Watch the radar for contacts ahead. Break left or right and drop flares as the missile closes.',
     objectiveLabel: 'SURVIVE AMBUSH & RESTORE RELAY',
-    spawnPos: [0, 555, -820],
+    spawnPos: [0, 740, -2080],
     enemyCount: 5,
     allyCount: 2,
     parTimeSec: 110,

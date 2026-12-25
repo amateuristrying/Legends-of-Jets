@@ -1,5 +1,5 @@
 import { RESCUE_DURATION } from './flight';
-import { BOT_HULL, CANNON_DAMAGE, CANNON_SPEED, MISSILE_DAMAGE, weaponState, cannonLead, hitSegment, stepFlarePattern, trackLock, type LockView } from '../../shared/combat-rules.js';
+import { BOT_HULL, CANNON_DAMAGE, CANNON_SPEED, MISSILE_DAMAGE, MISSILE_SPEED, MISSILE_LIFE, ROCKET_SPEED, ROCKET_LIFE, weaponState, cannonLead, hitSegment, stepFlarePattern, trackLock, type LockView } from '../../shared/combat-rules.js';
 import type {
   AircraftEntity,
   BossProfile,
@@ -284,8 +284,8 @@ export function updatePlayerWeapons(
       mission.shots.push({
         kind: 'missile',
         pos: muzzle,
-        velocity: scale(norm(sub(target.pos, muzzle)), 355),
-        life: 5.0,
+        velocity: scale(norm(sub(target.pos, muzzle)), MISSILE_SPEED),
+        life: MISSILE_LIFE,
         size: 5.2,
         target,
         damage: MISSILE_DAMAGE,
@@ -305,8 +305,8 @@ export function updatePlayerWeapons(
       mission.shots.push({
         kind: 'rocket',
         pos: muzzle,
-        velocity: scale(nose, 520),
-        life: 2.8,
+        velocity: scale(nose, ROCKET_SPEED),
+        life: ROCKET_LIFE,
         size: 4.4,
         damage: 95,
         ownerName: 'YOU',
@@ -404,6 +404,13 @@ export function stepAircraftAI(
     );
   }
 
+  // Approach in formation at cruise speed before accelerating into pursuit.
+  if (mission.phase === 'ambush' || mission.time < (mission.approachUntil ?? 0) - 1e-6) {
+    ac.pos = add(ac.pos, scale(forward(ac.yaw), ac.speed * dt));
+    recordAircraftTrail(ac, mission.time);
+    return;
+  }
+
   // Pick target
   let targetPos: Vec3;
   let targetSpeed = 100;
@@ -442,7 +449,7 @@ export function stepAircraftAI(
         bestEnemy = e;
       }
     }
-    if (bestEnemy && mission.phase !== 'ambush') {
+    if (bestEnemy) {
       liveTarget = bestEnemy;
       targetPos = bestEnemy.pos;
       targetSpeed = bestEnemy.speed;
@@ -483,9 +490,7 @@ export function stepAircraftAI(
     liveTarget = hidden && chosen === flight ? null : chosen;
     const offset = ac.index * 1.27 + mission.time * (0.26 + ac.index * 0.015);
     let orbit: Vec3 =
-      mission.phase === 'ambush'
-        ? [0, 0, -220]
-        : !isAircraft(chosen) && !('fuel' in chosen)
+      !isAircraft(chosen) && !('fuel' in chosen)
           ? [Math.sin(offset) * 165, 78, Math.cos(offset) * 165]
           : [
               Math.sin(offset) * (150 + ac.index * 18),
@@ -644,7 +649,6 @@ export function stepAircraftAI(
   if (
     ac.isEscortTarget ||
     !liveTarget ||
-    mission.phase === 'ambush' ||
     mission.phase === 'complete' ||
     mission.phase === 'failed'
   ) {
@@ -903,7 +907,7 @@ export function updateShots(
     const target = shot.target;
     if (target && !shot.decoyed) {
       const speed = Math.hypot(shot.velocity[0], shot.velocity[1], shot.velocity[2]);
-      const guidance = Math.min(1, dt * (shot.kind === 'missile' ? 4.8 : 2.6));
+      const guidance = shot.visual ? 1 : Math.min(1, dt * (shot.kind === 'missile' ? 4.8 : 2.6));
       const goal = norm(sub(target.pos, shot.pos));
       shot.velocity = scale(
         norm(add(scale(shot.velocity, (1 - guidance) / (speed || 1)), scale(goal, guidance))),
@@ -923,7 +927,13 @@ export function updateShots(
 
     if (shot.kind === 'enemyMissile' || shot.kind === 'enemyTracer') {
       if (shot.visual) {
-        if (target && dist3(target.pos, shot.pos) < 13) shot.life = 0;
+        if (isAircraft(target) && target.friendly && hitSegment(target.pos, prevPos, shot.pos, 13)) {
+          shot.life = 0;
+          target.hp = 0;
+          explosionBurst(mission, target.pos, true);
+          pushKillFeed(mission, 'OBSIDIAN ✕ ' + target.name, '#ff8c7a');
+          tell(mission, target.name + ' DOWN!');
+        }
         continue;
       }
       if (shot.decoyed) continue;
