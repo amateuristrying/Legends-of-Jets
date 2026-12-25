@@ -1,5 +1,5 @@
 import { formAmbush, stepAmbush } from '../../shared/dead-air.js';
-import { CANNON_DAMAGE, CANNON_SPEED, MISSILE_DAMAGE, MISSILE_SPEED, MISSILE_LIFE, ROCKET_SPEED, ROCKET_LIFE, weaponState, cannonLead, hitSegment, stepFlarePattern, trackLock } from '../../shared/combat-rules.js';
+import { BOOST_EVADE_RADIUS, CANNON_DAMAGE, CANNON_SPEED, CREW_RESCUE_SECONDS, MISSILE_DAMAGE, MISSILE_SPEED, MISSILE_LIFE, ROCKET_DAMAGE, ROCKET_SPEED, ROCKET_LIFE, weaponState, cannonLead, hitSegment, stepFlarePattern, trackLock } from '../../shared/combat-rules.js';
 import {
   add,
   CENTRAL_REFUEL_RADIUS,
@@ -185,7 +185,7 @@ export function updateWeapons(mission, flight, command, map, dt) {
     } else {
       arms.rockets--;
       arms.rocketDelay = 0.22;
-      mission.shots.push({ kind: 'rocket', pos: muzzle, velocity: scale(nose, ROCKET_SPEED), life: ROCKET_LIFE, size: 4.4, damage: 95 });
+      mission.shots.push({ kind: 'rocket', pos: muzzle, velocity: scale(nose, ROCKET_SPEED), life: ROCKET_LIFE, size: 4.4, damage: ROCKET_DAMAGE });
     }
   }
 
@@ -253,7 +253,7 @@ function updateShots(mission, flight, map, dt) {
         continue;
       }
       const arms = mission.arms;
-      if (target && ((arms.evade > 0 && distance(shot.pos, flight.pos) < 640) || (flight.boost > 0.64 && Math.abs(flight.bank) > 0.53 && distance(shot.pos, flight.pos) < 135))) {
+      if (target && ((arms.evade > 0 && distance(shot.pos, flight.pos) < 640) || (flight.boost > 0.64 && Math.abs(flight.bank) > 0.53 && distance(shot.pos, flight.pos) < BOOST_EVADE_RADIUS))) {
         shot.target = null;
         shot.life = Math.min(0.8, shot.life);
         if (arms.evade <= 0) tell(mission, 'BOOST EVADE • Lock broken');
@@ -262,7 +262,7 @@ function updateShots(mission, flight, map, dt) {
       if (target && !flight.death && distance(shot.pos, flight.pos) < 15) {
         if (mission.phase === 'ambush') mission.intro.hit = true;
         flight.hull = Math.max(0, flight.hull - (shot.damage || 36));
-        if (!flight.hull) flight.death = 1.45;
+        if (!flight.hull) flight.death = CREW_RESCUE_SECONDS;
         burst(mission, shot.pos);
         shot.life = 0;
         tell(mission, 'HULL HIT');
@@ -312,9 +312,16 @@ export function stepMission(mission, flight, command, map, dt) {
     flight.lowFuel = false;
     flight.flameout = false;
     flight.hull = flight.maxHull;
-    mission.arms = fresh;
+    mission.arms.missiles = fresh.missiles;
+    mission.arms.rockets = fresh.rockets;
+    mission.arms.flaresLeft = fresh.flaresLeft;
+    mission.arms.heat = 0;
+    mission.arms.overheated = false;
     mission.refuelCooldown = 4.0;
-    tell(mission, map === 2 ? 'ALDER RIVER DEPOT • Refueled, repaired and rearmed' : 'VOLCANO CORE DEPOT • Fuel 100%, Hull repaired & Weapons rearmed!');
+    tell(mission,
+      map === 2 ? 'ALDER RIVER DEPOT • Refueled, repaired and rearmed' :
+      map === 1 ? 'GLACIER VAULT DEPOT • Fuel 100%, Hull repaired & Weapons rearmed!' :
+      'VOLCANO CORE DEPOT • Fuel 100%, Hull repaired & Weapons rearmed!');
   }
 
   if (mission.phase === 'ambush') stepAmbush(mission, flight, tell);

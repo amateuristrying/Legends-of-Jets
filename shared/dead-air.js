@@ -38,7 +38,9 @@ export function stepAmbush(m, flight, tell) {
     const source = m.enemies[ally.index ? 4 : 0];
     if (!source) continue;
     m.shots.push(inbound(source, ally, 510, true));
-    tell(m, 'WING TWO • Five contacts ahead! Missiles inbound');
+    if (m.allies.some((a) => a.index === 0 && (a.hp === undefined || a.hp > 0))) {
+      tell(m, 'WING TWO • Five contacts ahead! Missiles inbound');
+    }
   }
   if (m.allies.length) return;
   if (!m.intro.launched && m.enemies.length) {

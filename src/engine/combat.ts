@@ -1,5 +1,5 @@
 import { RESCUE_DURATION } from './flight';
-import { BOT_HULL, CANNON_DAMAGE, CANNON_SPEED, MISSILE_DAMAGE, MISSILE_SPEED, MISSILE_LIFE, ROCKET_SPEED, ROCKET_LIFE, weaponState, cannonLead, hitSegment, stepFlarePattern, trackLock, type LockView } from '../../shared/combat-rules.js';
+import { BOOST_EVADE_RADIUS, BOT_HULL, CANNON_DAMAGE, CANNON_SPEED, MISSILE_DAMAGE, MISSILE_SPEED, MISSILE_LIFE, ROCKET_DAMAGE, ROCKET_SPEED, ROCKET_LIFE, weaponState, cannonLead, hitSegment, stepFlarePattern, trackLock, type LockView } from '../../shared/combat-rules.js';
 import type {
   AircraftEntity,
   BossProfile,
@@ -308,18 +308,19 @@ export function updatePlayerWeapons(
         velocity: scale(nose, ROCKET_SPEED),
         life: ROCKET_LIFE,
         size: 4.4,
-        damage: 95,
+        damage: ROCKET_DAMAGE,
         ownerName: 'YOU',
         smokeTimer: 0,
       });
     }
   }
 
-  const flareStarted = command.flare && arms.flare <= dt && arms.flaresLeft > 0;
-  if (command.flare && arms.flare <= dt && arms.flaresLeft <= 0) tell(mission, 'FLARES DEPLETED');
+  const beforeFlare = arms.flare;
+  const beforeFlares = arms.flaresLeft;
   firedFlare = stepFlarePattern(arms, flight, command.flare, dt,
     (pos, velocity, life, size) => spawnEffect(mission, 'flare', pos, velocity, life, size));
-  if (flareStarted) tell(mission, 'COUNTERMEASURES • Three-stage flare sequence');
+  if (arms.flaresLeft < beforeFlares) tell(mission, 'COUNTERMEASURES • Three-stage flare sequence');
+  else if (command.flare && beforeFlare === 0 && arms.flaresLeft <= 0) tell(mission, 'FLARES DEPLETED');
 
   return { firedGun, firedMissile, firedRocket, firedFlare };
 }
@@ -605,12 +606,19 @@ export function stepAircraftAI(
   ac.bank = clamp(-rawTurn * 0.85, -0.85, 0.85);
   ac.roll = ac.bank + rollExtra;
   ac.pitch = clamp(Math.atan2(delta[1], Math.hypot(delta[0], delta[2])), -0.62, 0.74);
+  const chaseSpeed = !liveTarget
+    ? 110
+    : liveTarget === flight
+      ? flight.powers?.cloak ? 110 : Math.min(220, flight.speed)
+      : 'speed' in liveTarget
+        ? Math.min(220, liveTarget.speed)
+        : 110;
   ac.speed = ac.isEscortTarget
     ? mission.enemies.length === 0
       ? 118
       : 72
     : clamp(
-        ((!liveTarget || flight.powers?.cloak ? 110 : Math.min(220, flight.speed)) * 0.72 + Math.hypot(delta[0], delta[1], delta[2]) * 0.22) *
+        (chaseSpeed * 0.72 + Math.hypot(delta[0], delta[1], delta[2]) * 0.22) *
           tuning.speedMult *
           speedMultBonus,
         86,
@@ -944,7 +952,7 @@ export function updateShots(
         ((arms.evade > 0 && dist3(shot.pos, flight.pos) < 640) ||
           (flight.boost > 0.64 &&
             Math.abs(flight.bank) > 0.53 &&
-            dist3(shot.pos, flight.pos) < 135))
+            dist3(shot.pos, flight.pos) < BOOST_EVADE_RADIUS))
       ) {
         shot.target = null;
         shot.decoyed = true;
@@ -980,7 +988,7 @@ export function updateShots(
       let hitFriendly = false;
       for (const ally of mission.allies) {
         if (ally.hp <= 0) continue;
-        if (dist3(shot.pos, ally.pos) < 16) {
+        if (hitSegment(ally.pos, prevPos, shot.pos, 16)) {
           ally.hp -= shot.damage;
           shot.life = 0;
           hitFriendly = true;
@@ -997,7 +1005,7 @@ export function updateShots(
       // Hit defendable friendly ground station
       for (const gt of mission.groundTargets) {
         if (!gt.friendly || gt.destroyed) continue;
-        if (dist3(shot.pos, gt.pos) < (shot.kind === 'enemyMissile' ? 26 : 19)) {
+        if (hitSegment(gt.pos, prevPos, shot.pos, shot.kind === 'enemyMissile' ? 26 : 19)) {
           gt.hp -= shot.damage;
           shot.life = 0;
           if (gt.hp <= 0) {
@@ -1055,7 +1063,7 @@ export function updateShots(
     for (const gt of mission.groundTargets) {
       if (gt.destroyed || gt.friendly) continue;
       const hitRadius = shot.kind === 'rocket' ? 28 : shot.kind === 'missile' ? 26 : 19;
-      if (dist3(shot.pos, gt.pos) >= hitRadius) continue;
+      if (!hitSegment(gt.pos, prevPos, shot.pos, hitRadius)) continue;
       gt.hp -= shot.damage * (shot.kind === 'rocket' ? 1.4 : 1);
       shot.life = 0;
       if (shot.ownerName === 'YOU') {

@@ -9,6 +9,24 @@ const mutations = new Set([
   'session', 'session/keepalive', 'session/end', 'invite', 'respond', 'create',
   'room-response', 'socket-ticket', 'room-session', 'close',
 ]);
+const routeRate = new Map();
+const ROUTE_LIMITS = { 'room-session': 60, 'socket-ticket': 40 };
+
+function allowRoute(path, ip, now = Date.now()) {
+  const limit = ROUTE_LIMITS[path];
+  if (!limit) return true;
+  const window = Math.floor(now / 60_000);
+  if (routeRate.size > 5_000) {
+    for (const [key, entry] of routeRate) {
+      if (entry.window < window) routeRate.delete(key);
+    }
+  }
+  const key = path + ':' + ip;
+  const previous = routeRate.get(key);
+  const used = previous?.window === window ? previous.used + 1 : 1;
+  routeRate.set(key, { window, used });
+  return used <= limit;
+}
 
 export default {
   async fetch(request, env, ctx) {
@@ -36,13 +54,18 @@ export default {
       if (request.method === 'POST') {
         try { body = await readBody(request); } catch { return bad('Invalid request.'); }
       }
-      if (path === 'room-session') {
-        if (typeof body.room !== 'string' || !ROOM_ID.test(body.room)) return bad('Invalid room.', 404);
-        return await roomWorker(body.room).fetch(internal('/session', { token, body }));
-      }
       const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
+      if (!allowRoute(path, ip)) return bad('Too many requests. Try again in a minute.', 429);
       const directory = env.CREW_DIRECTORY.get(env.CREW_DIRECTORY.idFromName('guest:' + url.hostname));
       const payload = { token, body, ip };
+      if (path === 'room-session') {
+        if (typeof body.room !== 'string' || !ROOM_ID.test(body.room)) return bad('Invalid room.', 404);
+        const response = await roomWorker(body.room).fetch(internal('/session', { token, body }));
+        if (body.action === 'close' && response.ok && token) {
+          ctx.waitUntil(directory.fetch(internal('/close', payload)).catch(() => {}));
+        }
+        return response;
+      }
       if (path === 'socket-ticket') {
         const response = await directory.fetch(internal('/room', payload));
         if (!response.ok) return response;

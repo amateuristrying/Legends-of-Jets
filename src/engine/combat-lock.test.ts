@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOCK_SECONDS, stepFlarePattern } from '../../shared/combat-rules.js';
+import { BOOST_EVADE_RADIUS, LOCK_SECONDS, ROCKET_DAMAGE, stepFlarePattern } from '../../shared/combat-rules.js';
 import { createAircraft, createWeapons, updatePlayerWeapons, updateShots, updateTargetLock } from './combat';
 import { newFlight } from './flight';
 import { createMission, stepMission } from './modes';
@@ -44,12 +44,12 @@ describe('Combat targeting and support', () => {
     expect(mission.lockProgress).toBeLessThan(1);
   });
 
-  it('uses 100, 125 and 150 HP for bot tiers and requires multiple actual hits', () => {
+  it('uses 100, 125, 150 and 175 HP for bot tiers and requires multiple actual hits', () => {
     const flight = newFlight(0, [0, 750, 0]);
     const mission = createMission('endless', flight);
-    const enemies = (['standard', 'veteran', 'ace'] as const).map((difficulty, index) =>
+    const enemies = (['standard', 'veteran', 'ace', 'legend'] as const).map((difficulty, index) =>
       createAircraft(String(index), difficulty, index, [index * 70, 750, 140], false, index, difficulty));
-    expect(enemies.map(enemy => enemy.hp)).toEqual([100, 125, 150]);
+    expect(enemies.map(enemy => enemy.hp)).toEqual([100, 125, 150, 175]);
     const [target] = enemies;
     mission.enemies = [target];
     const hit = (kind: 'tracer' | 'missile', damage: number, lateral = 0) => {
@@ -67,6 +67,39 @@ describe('Combat targeting and support', () => {
     hit('tracer', 20);
     expect(target.hp).toBe(0);
     expect(mission.kills).toBe(1);
+  });
+
+  it('uses shared rocket damage, boost evade radius, swept ground/ally hits, and accurate flare depletion message', () => {
+    expect(ROCKET_DAMAGE).toBe(95);
+    expect(BOOST_EVADE_RADIUS).toBe(135);
+
+    const flight = newFlight(0, [0, 750, 0]);
+    const mission = createMission('endless', flight);
+    updatePlayerWeapons(mission, flight, { ...idle, rocket: true }, 0, dt);
+    expect(mission.shots.at(-1)?.damage).toBe(ROCKET_DAMAGE);
+
+    // Swept shot tunneling past a ground target still registers a hit
+    const gt = {
+      id: 'gt-1', name: 'Radar', kind: 'radar' as const, pos: [0, 750, 100] as Vec3,
+      hp: 100, maxHp: 100, fireCooldown: 99, destroyed: false,
+    };
+    mission.shots = [{
+      kind: 'tracer', pos: [0, 750, 0], velocity: [0, 0, 4000], life: 1, size: 2.8, damage: 20, ownerName: 'YOU',
+    }];
+    mission.groundTargets = [gt];
+    updateShots(mission, flight, 0, 0.05);
+    expect(gt.hp).toBe(80);
+
+    // Flare depleted message does not fire while cooldown is still active
+    mission.arms.flaresLeft = 0;
+    mission.arms.flare = dt * 0.5;
+    mission.message = '';
+    updatePlayerWeapons(mission, flight, { ...idle, flare: true }, 0, dt);
+    expect(mission.message).toBe('');
+    // Once cooldown is 0, pressing flare reports depleted
+    mission.arms.flare = 0;
+    updatePlayerWeapons(mission, flight, { ...idle, flare: true }, 0, dt);
+    expect(mission.message).toBe('FLARES DEPLETED');
   });
 
   it.each([0, 1, 2, 3, 4])('starts airframe %i with six rockets and two missiles', plane => {

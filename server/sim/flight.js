@@ -1,3 +1,4 @@
+import { CREW_RESCUE_SECONDS } from '../../shared/combat-rules.js';
 import { tickPowers } from '../../shared/power-rules.js';
 import { add, clamp, forward, mix, planes, respawnPosition, scale, solidAt } from './world.js';
 
@@ -26,6 +27,7 @@ export function newFlight(type, position = [0, 260, -680]) {
     gLoad: 1,
     death: 0,
     powers: undefined,
+    spawnGuard: 0,
     recovered: false,
     hull: plane.hull,
     maxHull: plane.hull,
@@ -41,11 +43,13 @@ export function stepFlight(flight, input, map, dt, flightModel = 'arcade') {
     Object.assign(flight, newFlight(flight.type, position), {
       yaw: flight.yaw,
       recovered: true,
+      spawnGuard: 1.8,
     });
     return;
   }
 
   tickPowers(flight, dt);
+  if (flight.spawnGuard) flight.spawnGuard = Math.max(0, flight.spawnGuard - dt);
   const plane = planes[flight.type] ?? planes[0];
   const turnIn = clamp(input.turn ?? 0, -1, 1);
   const pitchIn = clamp(input.pitch ?? 0, -1, 1);
@@ -154,14 +158,14 @@ export function stepFlight(flight, input, map, dt, flightModel = 'arcade') {
   flight.pos[1] = Math.min(920, flight.pos[1]);
 
   if (solidAt(flight.pos[0], flight.pos[1], flight.pos[2], map, 4)) {
-    if (flight.powers?.shield) {
+    if (flight.powers?.shield || flight.spawnGuard) {
       flight.pos = respawnPosition(flight.pos, map);
       flight.pitch = 0.45;
       flight.bank *= 0.4;
       return;
     }
     flight.hull = 0;
-    flight.death = 1.45;
+    flight.death = CREW_RESCUE_SECONDS;
   }
 }
 

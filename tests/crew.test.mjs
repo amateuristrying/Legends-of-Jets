@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BOT_HULL } from '../shared/combat-rules.js';
+import { BOT_HULL, CREW_ROCKET_DAMAGE, rearmThroughRing } from '../shared/combat-rules.js';
+import { battleSpawn } from '../shared/combat-rules.js';
 import { ARENA_CENTER, ARENA_RADIUS, createMatch, normalizeInput, setMatchInput, snapshot, STEP, tickMatch, validateRules } from '../server/match.js';
 
 test('Crew acknowledges controls only after a tick and rejects stale packets after reconnect', () => {
@@ -178,7 +179,7 @@ test('Crew match supports rockets, 5 airframes, and central [0, 0] volcano refue
     const hullBefore = p2.flight.hull;
     setMatchInput(match, p1.id, { rocket: true }, 25);
     for (let i = 1; i <= 10; i++) tickMatch(match, i * 25);
-    assert.ok(p2.flight.hull < hullBefore);
+    assert.equal(p2.flight.hull, hullBefore - CREW_ROCKET_DAMAGE);
     assert.equal(p1.armory.arms.rockets, 5);
 
     // Fly into central [0, tunnelAltitude, 0] depot to refuel & rearm
@@ -187,11 +188,50 @@ test('Crew match supports rockets, 5 airframes, and central [0, 0] volcano refue
     p1.flight.lowFuel = true;
     p1.flight.flameout = true;
     p1.flight.hull = 40;
+    p1.armory.arms.flare = 2.1;
+    p1.armory.arms.evade = 0.25;
+    p1.armory.arms.flarePod = { pos: [0, 0, 0], velocity: [0, 0, 0] };
+    assert.equal('flarePod' in snapshot(match, 250).pilots[0].arms, false);
     tickMatch(match, 275);
     assert.equal(p1.flight.fuel, p1.flight.maxFuel);
     assert.equal(p1.flight.hull, p1.flight.maxHull);
     assert.equal(p1.armory.arms.rockets, planes[3].rockets);
+    assert.equal(p1.armory.arms.flare, 2.1 - STEP);
+    assert.ok(p1.armory.arms.evade > 0);
+    assert.match(p1.armory.message, map === 1 ? /GLACIER VAULT DEPOT/ : /VOLCANO CORE DEPOT/);
   }
+});
+
+test('2-seat duel spawns are symmetric, match.time advances on finish, and rearmThroughRing rejects tangent start', () => {
+  const duel = init();
+  const [a, b] = duel.pilots;
+  const center0 = battleSpawn(0, a.team, 0).pos;
+  const center1 = battleSpawn(0, b.team, 0).pos;
+  const distA = Math.hypot(a.flight.pos[0] - center0[0], a.flight.pos[2] - center0[2]);
+  const distB = Math.hypot(b.flight.pos[0] - center1[0], b.flight.pos[2] - center1[2]);
+  assert.ok(Math.abs(distA - 56) < 1e-6);
+  assert.ok(Math.abs(distB - 56) < 1e-6);
+
+  // Closest opponent ignores spawn-shielded pilots
+  const botMatch = init({ mode: 'bots', difficulty: 'ace' });
+  const bot = botMatch.pilots.find(p => p.bot);
+  bot.spawnShield = 0;
+  botMatch.pilots[0].spawnShield = 2;
+  botMatch.pilots[1].spawnShield = 2;
+  tickMatch(botMatch, 25);
+  assert.equal(bot.input.fire, false);
+
+  // Finishing tick increments match.time
+  const beforeTime = duel.time;
+  tickMatch(duel, duel.end);
+  assert.equal(duel.phase, 'finished');
+  assert.equal(duel.time, beforeTime + STEP);
+
+  // rearmThroughRing uses consistent crossing check matching crossesGate
+  const ring = { id: 1, pos: [0, 500, 0], yaw: 0, radius: 64, readyAt: 0 };
+  const arms = { missiles: 0, maxMissiles: 3, flaresLeft: 0, maxFlares: 4 };
+  assert.equal(rearmThroughRing([ring], arms, [0, 500, 0], [0, 500, 10], 1), true);
+  assert.equal(rearmThroughRing([ring], { ...arms, missiles: 0 }, [0, 500, 2], [0, 500, 10], 20), false);
 });
 
 

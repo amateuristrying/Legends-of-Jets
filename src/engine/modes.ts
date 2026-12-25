@@ -559,7 +559,7 @@ export function stepMission(
   }
 
   // Player low-hull smoke VFX
-  if (flight.death <= 0 && !flight.powers?.cloak && flight.hull < flight.maxHull * 0.42 && Math.random() < dt * 18) {
+  if (flight.death <= 0 && !flight.powers?.cloak && flight.hull < flight.maxHull * 0.42 && mission.effects.length < 320 && Math.random() < dt * 18) {
     mission.effects.push({
       kind: flight.hull < flight.maxHull * 0.22 ? 'fire' : 'smoke',
       pos: [flight.pos[0], flight.pos[1], flight.pos[2]],
@@ -718,7 +718,10 @@ export function stepMission(
     mission.arms.overheated = false;
     mission.refuelCooldown = 4.0;
     rearmed = true;
-    tell(mission, map === 2 ? 'ALDER RIVER DEPOT • Refueled, repaired and rearmed' : 'VOLCANO CORE DEPOT • Fuel 100%, Hull repaired & Weapons rearmed!');
+    tell(mission,
+      map === 2 ? 'ALDER RIVER DEPOT • Refueled, repaired and rearmed' :
+      map === 1 ? 'GLACIER VAULT DEPOT • Fuel 100%, Hull repaired & Weapons rearmed!' :
+      'VOLCANO CORE DEPOT • Fuel 100%, Hull repaired & Weapons rearmed!');
   }
 
   if (flight.death <= 0 && !flight.recovered && mission.phase !== 'complete' && mission.phase !== 'failed' &&

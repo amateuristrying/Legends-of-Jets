@@ -153,7 +153,7 @@ export const AIRCRAFT_WING_GEOMETRY: readonly WingGeometry[] = [
   // 2: Spectre SU-27
   { span: 13, leadingBase: 6.4, leadingSlope: -0.7, trailingBase: -6.5, trailingSlope: 0.16 },
   // 3: Wraith YF-23
-  { span: 12.2, leadingBase: 5.2, leadingSlope: -0.75, trailingBase: -8.5, trailingSlope: 0.55 },
+  { span: 12.2, leadingBase: 5.0, leadingSlope: -0.58, trailingBase: -8.6, trailingSlope: 0.3 },
   // 4: Valkyrie XV-9
   { span: 12.6, leadingBase: 1.6, leadingSlope: 0.28, trailingBase: -4.2, trailingSlope: 0.15 },
 ];
@@ -722,16 +722,17 @@ export function sampleElevationRGRect(
 }
 
 export function terrainTile(map: number): Uint8Array {
-  const existing = tiles[map];
+  const m = mapIndex(map);
+  const existing = tiles[m];
   if (existing) return existing;
   const tile = sampleElevationWindow(
-    map,
+    m,
     -TERRAIN_SIZE / 2,
     -TERRAIN_SIZE / 2,
     TERRAIN_TEXELS,
     TERRAIN_SIZE / TERRAIN_TEXELS
   );
-  tiles[map] = tile;
+  tiles[m] = tile;
   return tile;
 }
 

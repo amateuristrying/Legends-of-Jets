@@ -36,7 +36,13 @@ export class GuestDirectory {
   removePilot(pilot, now) {
     this.sessions.delete(pilot.token);
     this.codes.delete(pilot.code);
+    this.retiredCodes.delete(pilot.code);
     this.retiredCodes.set(pilot.code, now + SESSION_LIFE);
+    while (this.retiredCodes.size > SESSION_CAPACITY) {
+      const oldest = this.retiredCodes.keys().next().value;
+      if (oldest === undefined) break;
+      this.retiredCodes.delete(oldest);
+    }
     for (const other of pilot.links.values()) other.pilot.links.delete(pilot.id);
     const closedRooms = [];
     for (const id of pilot.rooms) {
@@ -84,9 +90,12 @@ export class GuestDirectory {
       return bad('Too many new codes requested. Try again in a minute.', 429);
     }
     if (this.sessions.size >= SESSION_CAPACITY) return bad('Crew is busy. Try again shortly.', 503);
+    const limit = 4_294_000_000;
+    const buf = new Uint32Array(1);
     let code;
     for (let attempt = 0; attempt < 100; attempt++) {
-      const value = crypto.getRandomValues(new Uint32Array(1))[0];
+      const value = crypto.getRandomValues(buf)[0];
+      if (value >= limit) continue;
       const candidate = String(value % 1_000_000).padStart(6, '0');
       if (!this.codes.has(candidate) && !this.retiredCodes.has(candidate)) { code = candidate; break; }
     }

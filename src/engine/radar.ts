@@ -194,7 +194,7 @@ export class Radar {
     ctx.save();
     ctx.textAlign='center';
     ctx.font='bold 9px monospace';
-    sites[map].forEach((site,index)=>{
+    (sites[map] ?? sites[0]).forEach((site,index)=>{
       const [px,py,off]=screen([site.x,0,site.z]);
       if (off || Math.hypot(px-center,py-center)<12) return;
       if(site.kind==='bridge') {
@@ -387,7 +387,8 @@ function drawEdgeArrow(
     Math.abs(ry / rz / camera.fov) < 0.92;
   if (onScreen) return;
 
-  const angle = Math.atan2(-ry, rx);
+  if (Math.abs(rx) < 1e-6 && Math.abs(ry) < 1e-6 && rz > 0) return;
+  const angle = Math.abs(rx) < 1e-6 && Math.abs(ry) < 1e-6 ? Math.PI * 0.5 : Math.atan2(-ry, rx);
   const padX = width * 0.43;
   const padY = height * 0.41;
   const ax = width * 0.5 + Math.cos(angle) * padX;
@@ -434,7 +435,7 @@ export function drawCombatHud(
     ctx.font = 'bold ' + (compact ? 10 : 12) + 'px monospace';
     ctx.textAlign = 'center';
     const occupied: [number,number][]=[];
-    for(const site of sites[map]) {
+    for(const site of (sites[map] ?? sites[0])) {
       const world: Vec3 = [site.x,site.y+site.rise+10,site.z];
       const distance = dist3(world, flight.pos);
       if(distance>1800 || distance<95)continue;

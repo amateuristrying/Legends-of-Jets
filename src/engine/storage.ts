@@ -55,6 +55,9 @@ export const DEFAULT_PILOT_LOG: PilotLog = {
   bestSurvivalKills: 0,
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value && typeof value === 'object' && !Array.isArray(value));
+
 export function loadSettings(): GameSettings {
   const result: GameSettings = {
     ...DEFAULT_SETTINGS,
@@ -67,9 +70,11 @@ export function loadSettings(): GameSettings {
     if (typeof raw.botDifficulty === 'string' && Object.hasOwn(DIFFICULTY_LABELS,raw.botDifficulty)) {
       result.botDifficulty = raw.botDifficulty;
     }
-    for(const plane of planes){
-      const finish=raw.liveries?.[plane.id];
-      if(Number.isInteger(finish) && finish>=0 && finish<finishCount) result.liveries[plane.id]=finish;
+    if (isRecord(raw.liveries)) {
+      for(const plane of planes){
+        const finish=raw.liveries[plane.id];
+        if(Number.isInteger(finish) && (finish as number)>=0 && (finish as number)<finishCount) result.liveries[plane.id]=finish as number;
+      }
     }
     if (typeof raw.map === 'number' && maps[raw.map]) result.map = raw.map;
     if (['day', 'golden', 'night', 'storm', 'aurora'].includes(raw.atmosphere)) {
@@ -80,17 +85,17 @@ export function loadSettings(): GameSettings {
     if (['auto', 480, 640, 800, 1280, 1920].includes(raw.quality)) result.quality = raw.quality;
     if (typeof raw.sound === 'boolean') result.sound = raw.sound;
     if (typeof raw.music === 'boolean') result.music = raw.music;
-    if (typeof raw.volume === 'number') result.volume = clamp(raw.volume, 0, 1);
-    if (typeof raw.musicVolume === 'number') result.musicVolume = clamp(raw.musicVolume, 0, 1);
+    if (typeof raw.volume === 'number' && Number.isFinite(raw.volume)) result.volume = clamp(raw.volume, 0, 1);
+    if (typeof raw.musicVolume === 'number' && Number.isFinite(raw.musicVolume)) result.musicVolume = clamp(raw.musicVolume, 0, 1);
     if (typeof raw.pointer === 'boolean') result.pointer = raw.pointer;
     if (typeof raw.mouseAim === 'boolean') result.mouseAim = raw.mouseAim;
     if (typeof raw.invert === 'boolean') result.invert = raw.invert;
     if (raw.flightModel === 'arcade' || raw.flightModel === 'sim-lite') {
       result.flightModel = raw.flightModel;
     }
-    if (typeof raw.sensitivity === 'number') result.sensitivity = clamp(raw.sensitivity, 0.4, 2.0);
+    if (typeof raw.sensitivity === 'number' && Number.isFinite(raw.sensitivity)) result.sensitivity = clamp(raw.sensitivity, 0.4, 2.0);
     if (typeof raw.repository === 'string') result.repository = raw.repository;
-    if (raw.bindings && typeof raw.bindings === 'object') {
+    if (isRecord(raw.bindings)) {
       for (const k of Object.keys(DEFAULT_BINDINGS) as Array<keyof KeyBindings>) {
         if (typeof raw.bindings[k] === 'string' && raw.bindings[k].length > 0) {
           result.bindings[k] = raw.bindings[k].toLowerCase();
@@ -120,22 +125,22 @@ export function loadPilotLog(): PilotLog {
   try {
     const raw = JSON.parse(localStorage.getItem(LOG_KEY) || '{}');
     if (raw.missileLessonSeen === true) result.missileLessonSeen = true;
-    if (typeof raw.flightSeconds === 'number') result.flightSeconds = raw.flightSeconds;
-    if (typeof raw.totalKills === 'number') result.totalKills = raw.totalKills;
-    if (typeof raw.totalGroundKills === 'number') result.totalGroundKills = raw.totalGroundKills;
-    if (typeof raw.totalSorties === 'number') result.totalSorties = raw.totalSorties;
-    if (raw.campaignProgress && typeof raw.campaignProgress === 'object') {
-      result.campaignProgress = raw.campaignProgress;
+    if (typeof raw.flightSeconds === 'number' && Number.isFinite(raw.flightSeconds)) result.flightSeconds = raw.flightSeconds;
+    if (typeof raw.totalKills === 'number' && Number.isFinite(raw.totalKills)) result.totalKills = raw.totalKills;
+    if (typeof raw.totalGroundKills === 'number' && Number.isFinite(raw.totalGroundKills)) result.totalGroundKills = raw.totalGroundKills;
+    if (typeof raw.totalSorties === 'number' && Number.isFinite(raw.totalSorties)) result.totalSorties = raw.totalSorties;
+    if (isRecord(raw.campaignProgress)) {
+      result.campaignProgress = raw.campaignProgress as PilotLog['campaignProgress'];
     }
-    if (raw.bestTimeTrials && typeof raw.bestTimeTrials === 'object') {
-      result.bestTimeTrials = raw.bestTimeTrials;
+    if (isRecord(raw.bestTimeTrials)) {
+      result.bestTimeTrials = raw.bestTimeTrials as PilotLog['bestTimeTrials'];
     }
-    if (raw.poweredTrials?.bestTimeTrials && typeof raw.poweredTrials.bestTimeTrials === 'object') {
-      result.poweredTrials = raw.poweredTrials;
+    if (isRecord(raw.poweredTrials) && isRecord(raw.poweredTrials.bestTimeTrials)) {
+      result.poweredTrials = raw.poweredTrials as PilotLog['poweredTrials'];
     }
-    if (raw.bestSplits && typeof raw.bestSplits === 'object') result.bestSplits = raw.bestSplits;
-    if (typeof raw.bestSurvivalWave === 'number') result.bestSurvivalWave = raw.bestSurvivalWave;
-    if (typeof raw.bestSurvivalKills === 'number') result.bestSurvivalKills = raw.bestSurvivalKills;
+    if (isRecord(raw.bestSplits)) result.bestSplits = raw.bestSplits as PilotLog['bestSplits'];
+    if (typeof raw.bestSurvivalWave === 'number' && Number.isFinite(raw.bestSurvivalWave)) result.bestSurvivalWave = raw.bestSurvivalWave;
+    if (typeof raw.bestSurvivalKills === 'number' && Number.isFinite(raw.bestSurvivalKills)) result.bestSurvivalKills = raw.bestSurvivalKills;
   } catch {
     /* localStorage unavailable */
   }

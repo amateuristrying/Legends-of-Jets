@@ -266,6 +266,7 @@ export class CrewClient {
       ? await request<{ ticket: string }>('room-session', { room, plane, action: 'resume' }, this.resumeToken)
       : await this.pilotRequest<{ ticket: string }>('socket-ticket', { room, plane });
     if (this.roomGeneration !== generation) return;
+    this.stopSocket();
 
     const url = new URL(api + 'socket/' + room, location.origin);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -286,6 +287,9 @@ export class CrewClient {
       if (message.t === 'you') {
         this.id = String(message.id);
         if (typeof message.resume === 'string') this.resumeToken = message.resume;
+        if (typeof message.inputSequence === 'number' && Number.isSafeInteger(message.inputSequence) && message.inputSequence >= 0) {
+          this.inputSequence = Math.max(this.inputSequence, message.inputSequence);
+        }
       } else if (message.t === 'lobby') {
         this.lobby = message as unknown as CrewLobby;
         this.retries = 0;
@@ -350,7 +354,27 @@ export class CrewClient {
   }
 
   async switchPlaneInLobby(plane: number): Promise<void> {
-    if (this.room) await this.connect(this.room, plane);
+    const room = this.room;
+    if (!room) return;
+    const previousGeneration = this.roomGeneration;
+    const generation = ++this.roomGeneration;
+    this.retries = 0;
+    try {
+      await this.openSocket(room, plane, generation);
+    } catch (error) {
+      if (this.roomGeneration !== generation) throw error;
+      const status = (error as { status?: number }).status;
+      if (status === 401 || status === 403 || status === 410) {
+        this.disconnect();
+      } else {
+        this.roomGeneration = previousGeneration;
+        this.onStatus?.('Could not switch aircraft. Retrying connection…', true);
+        if (!this.socket || this.socket.readyState > WebSocket.OPEN) {
+          this.scheduleReconnect(room, plane, previousGeneration);
+        }
+      }
+      throw error;
+    }
   }
 
   private send(value: unknown): boolean {

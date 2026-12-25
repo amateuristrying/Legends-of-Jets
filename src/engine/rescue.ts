@@ -104,7 +104,7 @@ export function rescueShot(
 ) {
   const t = clamp(progress, 0, 1),
     yaw = flight.yaw;
-  const size = planes[flight.type].size;
+  const size = (planes[flight.type] ?? planes[0]).size;
   const end = respawnPosition(flight.pos, map);
   const origin: Vec3 = [end[0], mix(flight.pos[1], end[1], ease(t / 0.28)), end[2]];
   const world = (x: number, y: number, z: number): Vec3 =>

@@ -1,5 +1,5 @@
 import { collectPower, crewPowerGates } from '../shared/power-rules.js';
-import { APPROACH_SECONDS, battleSpawn, BOT_HULL, CREW_RESCUE_SECONDS, CANNON_DAMAGE, MISSILE_DAMAGE, createRearmRings, hitSegment, rearmThroughRing } from '../shared/combat-rules.js';
+import { APPROACH_SECONDS, battleSpawn, BOOST_EVADE_RADIUS, BOT_HULL, CREW_RESCUE_SECONDS, CANNON_DAMAGE, CREW_ROCKET_DAMAGE, MISSILE_DAMAGE, createRearmRings, hitSegment, rearmThroughRing } from '../shared/combat-rules.js';
 import {
   add,
   CENTRAL_REFUEL_RADIUS,
@@ -66,9 +66,9 @@ export function normalizeInput(input) {
   };
 }
 
-function spawn(pilot, map) {
+function spawn(pilot, map, seats = 4) {
   const initial = !pilot.flight;
-  const { pos, yaw } = battleSpawn(map, pilot.team, (pilot.slot - 1.5) * 112);
+  const { pos, yaw } = battleSpawn(map, pilot.team, (pilot.slot - (seats - 1) / 2) * 112);
   if (initial) pilot.flight = newFlight(pilot.type, pos);
   else Object.assign(pilot.flight, newFlight(pilot.type, pos), { recovered: true });
   pilot.flight.yaw = yaw;
@@ -81,7 +81,7 @@ function spawn(pilot, map) {
   pilot.armory.lockProgress = 0;
 }
 
-function makePilot(record, slot, team, map, botDifficulty = null) {
+function makePilot(record, slot, team, map, seats = 4, botDifficulty = null) {
   const pilot = {
     id: record.id,
     name: record.name,
@@ -105,7 +105,7 @@ function makePilot(record, slot, team, map, botDifficulty = null) {
     inputAck: 0,
     armory: { arms: weapons(record.plane), phase: 'arena', effects: [], shots: [], event: 0, message: '' },
   };
-  spawn(pilot, map);
+  spawn(pilot, map, seats);
   return pilot;
 }
 
@@ -116,7 +116,7 @@ export function createMatch(rules, members, now) {
     start: now,
     end: now + rules.seconds * 1000,
     time: 0,
-    pilots: members.map((member, slot) => makePilot(member, slot, rules.mode === 'duel' ? slot % 2 : 0, rules.map)),
+    pilots: members.map((member, slot) => makePilot(member, slot, rules.mode === 'duel' ? slot % 2 : 0, rules.map, rules.seats)),
     shots: [],
     effects: [],
     winner: null,
@@ -126,7 +126,7 @@ export function createMatch(rules, members, now) {
   if (rules.mode === 'bots') {
     for (let slot = 0; slot < rules.seats; slot++) {
       match.pilots.push(
-        makePilot({ id: 'bot-' + slot, name: 'Bandit ' + (slot + 1), plane: slot % planes.length }, slot, 1, rules.map, rules.difficulty)
+        makePilot({ id: 'bot-' + slot, name: 'Bandit ' + (slot + 1), plane: slot % planes.length }, slot, 1, rules.map, rules.seats, rules.difficulty)
       );
     }
   }
@@ -164,7 +164,7 @@ function closestOpponent(match, pilot) {
   let best = null;
   let range = Infinity;
   for (const other of match.pilots) {
-    if (other.team === pilot.team || other.flight.death > 0 || other.flight.powers?.cloak) continue;
+    if (other.team === pilot.team || other.flight.death > 0 || other.flight.powers?.cloak || other.spawnShield > 0) continue;
     const distance = separation(other.flight.pos, pilot.flight.pos);
     if (distance < range) { best = other; range = distance; }
   }
@@ -249,7 +249,7 @@ function flyShot(match, shot, dt) {
   if (shot.target) {
     const victim = match.pilots.find(pilot => pilot.flight === shot.target);
     if (!victim || victim.flight.death > 0 || victim.flight.powers?.cloak || victim.spawnShield > 0 || (victim.armory.arms.evade > 0 && separation(from, victim.flight.pos) < 640) ||
-        (victim.flight.boost > 0.64 && Math.abs(victim.flight.bank) > 0.53 && separation(from, victim.flight.pos) < 140)) {
+        (victim.flight.boost > 0.64 && Math.abs(victim.flight.bank) > 0.53 && separation(from, victim.flight.pos) < BOOST_EVADE_RADIUS)) {
       shot.target = null;
       shot.velocity = add(shot.velocity, [shot.velocity[2] * 0.8, 140, -shot.velocity[0] * 0.8]);
       shot.decoyed = true;
@@ -268,7 +268,7 @@ function flyShot(match, shot, dt) {
   }
   if (shot.decoyed) return;
   const hitRadius = shot.kind === 'missile' ? 18 : shot.kind === 'rocket' ? 17 : shot.assisted === false ? 4.5 : 11;
-  const damage = shot.kind === 'missile' ? MISSILE_DAMAGE : shot.kind === 'rocket' ? 58 : CANNON_DAMAGE;
+  const damage = shot.kind === 'missile' ? MISSILE_DAMAGE : shot.kind === 'rocket' ? CREW_ROCKET_DAMAGE : CANNON_DAMAGE;
   for (const pilot of match.pilots) {
     if (pilot.team === shot.owner.team || pilot.flight.death > 0 || pilot.spawnShield > 0) continue;
     if (!hitSegment(pilot.flight.pos, from, shot.pos, hitRadius)) continue;
@@ -287,13 +287,13 @@ export function standings(match) {
 
 export function tickMatch(match, now, dt = STEP) {
   if (match.phase !== 'playing') return;
+  match.time += dt;
   if (now >= match.end) {
     const [a, b] = standings(match);
     match.phase = 'finished';
     match.winner = a === b ? null : Number(b > a);
     return;
   }
-  match.time += dt;
   const { map } = match.rules;
   const depot = centralRefuelPosition(map);
   for (const pilot of match.pilots) {
@@ -304,7 +304,7 @@ export function tickMatch(match, now, dt = STEP) {
     const alive = pilot.flight.death <= 0;
     const previousPos = pilot.flight.pos;
     stepFlight(pilot.flight, command, map, dt);
-    if (pilot.flight.recovered) { spawn(pilot, map); continue; }
+    if (pilot.flight.recovered) { spawn(pilot, map, match.rules.seats); continue; }
     if (alive && pilot.flight.death > 0) { defeat(match, pilot, null, 'TERRAIN COLLISION'); continue; }
     if (!alive) {
       if (!pilot.bot) pilot.input.missile = pilot.input.rocket = pilot.input.flare = pilot.input.roll = false;
@@ -325,15 +325,23 @@ export function tickMatch(match, now, dt = STEP) {
       }
     }
 
-    // Central Volcano / Glacier Vault Refuel & Rearm Station
+    // Central Volcano / Glacier Vault / Alder River Refuel & Rearm Station
     if (pilot.refuelCooldown <= 0 && dist3(pilot.flight.pos, depot) <= CENTRAL_REFUEL_RADIUS) {
+      const fresh = weapons(pilot.type, 'full');
       pilot.flight.fuel = pilot.flight.maxFuel;
       pilot.flight.lowFuel = false;
       pilot.flight.flameout = false;
       pilot.flight.hull = pilot.flight.maxHull;
-      pilot.armory.arms = weapons(pilot.type, 'full');
+      pilot.armory.arms.missiles = fresh.missiles;
+      pilot.armory.arms.rockets = fresh.rockets;
+      pilot.armory.arms.flaresLeft = fresh.flaresLeft;
+      pilot.armory.arms.heat = 0;
+      pilot.armory.arms.overheated = false;
       pilot.refuelCooldown = 4.0;
-      pilot.armory.message = 'VOLCANO CORE DEPOT • Fuel 100%, Hull repaired & Weapons rearmed!';
+      pilot.armory.message =
+        map === 2 ? 'ALDER RIVER DEPOT • Refueled, repaired and rearmed' :
+        map === 1 ? 'GLACIER VAULT DEPOT • Fuel 100%, Hull repaired & Weapons rearmed!' :
+        'VOLCANO CORE DEPOT • Fuel 100%, Hull repaired & Weapons rearmed!';
       pilot.armory.event++;
     }
 
@@ -378,27 +386,30 @@ export function snapshot(match, now) {
     time: match.time,
     remaining: Math.max(0, (match.end - now) / 1000),
     arena: { center: ARENA_CENTER, radius: ARENA_RADIUS },
-    pilots: match.pilots.map(pilot => ({
-      id: pilot.id,
-      name: pilot.name,
-      team: pilot.team,
-      bot: pilot.bot,
-      points: pilot.points,
-      deaths: pilot.deaths,
-      hits: pilot.hits,
-      lockProgress: pilot.armory.lockProgress,
-      rearmCooldowns: pilot.bot ? [] : pilot.rearmRings.map(ring => Math.max(0, ring.readyAt - match.time)),
-      powerReadyAt: !pilot.bot && pilot.powerGates ? pilot.powerGates.map(g => g.readyAt) : undefined,
-      pickup: pilot.pickup,
-      inputAck: pilot.inputAck,
-      flight: pilot.flight,
-      arms: pilot.armory.arms,
-      outside: pilot.outside > 0 ? Math.max(0, OUTSIDE_SECONDS - pilot.outside) : null,
-      target: match.pilots.find(p => p.flight === pilot.armory.target)?.id ?? null,
-      incoming: match.shots.some(shot => shot.kind === 'missile' && shot.target === pilot.flight),
-      event: pilot.armory.event,
-      message: pilot.armory.message,
-    })),
+    pilots: match.pilots.map(pilot => {
+      const { flarePod: _flarePod, ...arms } = pilot.armory.arms;
+      return {
+        id: pilot.id,
+        name: pilot.name,
+        team: pilot.team,
+        bot: pilot.bot,
+        points: pilot.points,
+        deaths: pilot.deaths,
+        hits: pilot.hits,
+        lockProgress: pilot.armory.lockProgress,
+        rearmCooldowns: pilot.bot ? [] : pilot.rearmRings.map(ring => Math.max(0, ring.readyAt - match.time)),
+        powerReadyAt: !pilot.bot && pilot.powerGates ? pilot.powerGates.map(g => g.readyAt) : undefined,
+        pickup: pilot.pickup,
+        inputAck: pilot.inputAck,
+        flight: pilot.flight,
+        arms,
+        outside: pilot.outside > 0 ? Math.max(0, OUTSIDE_SECONDS - pilot.outside) : null,
+        target: match.pilots.find(p => p.flight === pilot.armory.target)?.id ?? null,
+        incoming: match.shots.some(shot => shot.kind === 'missile' && shot.target === pilot.flight),
+        event: pilot.armory.event,
+        message: pilot.armory.message,
+      };
+    }),
     shots: match.shots.map(shot => ({ id: shot.id, kind: shot.kind, pos: shot.pos, velocity: shot.velocity, size: shot.size, fromTeam: shot.owner.team })),
     effects: match.effects.map(effect => ({ id: effect.id, kind: effect.kind, pos: effect.pos, velocity: effect.velocity, size: effect.size })),
   };

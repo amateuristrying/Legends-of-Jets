@@ -21,6 +21,7 @@ import {
   solidAt,
   TERRAIN_SIZE,
   terrainHeight,
+  terrainTile,
   TRAIL_MAX_AGE,
   VOLCANO,
   volcanoDensity,
@@ -193,6 +194,10 @@ describe('Legends of Jets v1.0 Engine', () => {
       expect(WINGTIP_OFFSETS[i].x).toBeCloseTo(geo.span * size, 6);
       expect(WINGTIP_OFFSETS[i].y).toBeCloseTo(WING_Y_OFFSET * size, 6);
       expect(WINGTIP_OFFSETS[i].z).toBeCloseTo((geo.trailingBase + geo.span * geo.trailingSlope) * size, 6);
+      const rootChord = geo.leadingBase - geo.trailingBase;
+      const tipChord = (geo.leadingBase + geo.span * geo.leadingSlope) - (geo.trailingBase + geo.span * geo.trailingSlope);
+      expect(rootChord).toBeGreaterThan(0);
+      expect(tipChord).toBeGreaterThan(0);
     }
 
     // Level flight facing +Z (yaw = 0, pitch = 0, roll = 0)
@@ -422,8 +427,9 @@ describe('Legends of Jets v1.0 Engine', () => {
       expect(mission.arms.rockets).toBe(planes[2].rockets);
       expect(mission.arms.flaresLeft).toBe(planes[2].flares);
       expect(mission.arms.overheated).toBe(false);
-      expect(mission.message).toMatch(/VOLCANO CORE DEPOT/i);
+      expect(mission.message).toMatch(map === 1 ? /GLACIER VAULT DEPOT/i : /VOLCANO CORE DEPOT/i);
     }
+    expect(terrainTile(99)).toBe(terrainTile(0));
   });
 
   it('generates non-repeating procedural terrain across distant coordinates without tile wrapping', () => {

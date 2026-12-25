@@ -26,6 +26,9 @@ export const CREW_RESCUE_SECONDS = 1.45;
 export const CANNON_DAMAGE = 20;
 export const CANNON_SPEED = 1020;
 export const MISSILE_DAMAGE = 80;
+export const ROCKET_DAMAGE = 95;
+export const CREW_ROCKET_DAMAGE = 58;
+export const BOOST_EVADE_RADIUS = 135;
 export const APPROACH_SECONDS = 10;
 export const LOCK_RANGE = 3000;
 export const MISSILE_SPEED = 420;
@@ -195,7 +198,7 @@ export function rearmThroughRing(rings, arms, previous, current, now) {
     const normal = heading(ring.yaw, 0);
     const a = subtract(previous, ring.pos), b = subtract(current, ring.pos);
     const from = dot(a, normal), to = dot(b, normal);
-    if ((from < 0) === (to < 0) || from === to) continue;
+    if (from * to > 0 || from === to) continue;
     const t = from / (from - to);
     const x = a[0] + (b[0] - a[0]) * t;
     const y = a[1] + (b[1] - a[1]) * t;

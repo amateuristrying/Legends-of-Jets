@@ -25,6 +25,7 @@ type Sample = keyof typeof samples;
 
 export class TacticalAudio {
   private clips = new Map<Sample, AudioBuffer>();
+  private sampleAbort = new AbortController();
   private effects: GainNode;
   private lastGun = -1;
   private primed = false;
@@ -60,11 +61,15 @@ export class TacticalAudio {
     this.effects.connect(compressor);
     compressor.connect(ctx.destination);
     for (const key of Object.keys(samples) as Sample[]) {
-      fetch(samples[key]).then(res => {
+      fetch(samples[key], { signal: this.sampleAbort.signal }).then(res => {
         if (!res.ok) throw Error(res.statusText);
         return res.arrayBuffer();
-      }).then(data => ctx.decodeAudioData(data)).then(buffer => this.clips.set(key, buffer))
-        .catch(() => {}); // The existing cues remain usable while loading or offline.
+      }).then(data => {
+        if (ctx.state === 'closed') throw new Error('AudioContext closed');
+        return ctx.decodeAudioData(data);
+      }).then(buffer => {
+        if (ctx.state !== 'closed') this.clips.set(key, buffer);
+      }).catch(() => {}); // The existing cues remain usable while loading or offline.
     }
 
     // White noise buffer for jet roar & explosions
@@ -125,6 +130,7 @@ export class TacticalAudio {
       const pulse = ctx.createBufferSource();
       pulse.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
       pulse.connect(ctx.destination);
+      pulse.onended = () => pulse.disconnect();
       pulse.start();
       this.primed = true;
     }
@@ -141,6 +147,10 @@ export class TacticalAudio {
     trim.gain.value = gain;
     source.connect(trim);
     trim.connect(this.effects);
+    source.onended = () => {
+      source.disconnect();
+      trim.disconnect();
+    };
     source.start();
     return true;
   }
@@ -190,6 +200,11 @@ export class TacticalAudio {
       filter.Q.value = kind === 'boom' ? 0.5 : 0.85;
       source.connect(filter);
       filter.connect(gain);
+      source.onended = () => {
+        source.disconnect();
+        filter.disconnect();
+        gain.disconnect();
+      };
       source.start(now);
       source.stop(now + duration + 0.01);
     } else {
@@ -204,6 +219,10 @@ export class TacticalAudio {
             : frequency * 0.66;
       osc.frequency.exponentialRampToValueAtTime(targetFreq, now + duration);
       osc.connect(gain);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
       osc.start(now);
       osc.stop(now + duration + 0.01);
     }
@@ -275,6 +294,7 @@ export class TacticalAudio {
   }
 
   dispose(): void {
+    this.sampleAbort.abort();
     this.context.close().catch(() => {});
   }
 }

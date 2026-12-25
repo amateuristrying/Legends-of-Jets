@@ -18,7 +18,9 @@ export class Soundtrack {
     this.level = settings.musicVolume * (flying ? 0.52 : 1);
     this.enabled = settings.music && this.level > 0 && !blocked;
     if (this.gain) {
-      this.gain.gain.setTargetAtTime(this.level, this.gain.context.currentTime, 0.12);
+      if (this.gain.context.state !== 'closed') {
+        this.gain.gain.setTargetAtTime(this.level, this.gain.context.currentTime, 0.12);
+      }
     } else {
       try {
         this.track.volume = this.level;

@@ -4,6 +4,7 @@ import { createMatch, setMatchInput, snapshot, STEP, tickMatch } from './match.j
 
 export const PROTOCOL = 'legends.crew.v1';
 export const ROOM_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const IDLE_GRACE_MS = 2 * 60 * 1000;
 
 export class CrewRoom extends DurableObject {
   constructor(ctx,env) {
@@ -15,6 +16,9 @@ export class CrewRoom extends DurableObject {
     this.match = null;
     this.closed = false;
     this.timer = null;
+    this.idleTimer = null;
+    this.emptySince = null;
+    this.finishedSince = null;
   }
 
   send(client, payload) {
@@ -36,9 +40,28 @@ export class CrewRoom extends DurableObject {
     });
   }
 
+  scheduleCleanup() {
+    if (this.closed || this.idleTimer !== null) return;
+    if (this.emptySince === null && this.finishedSince === null) return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      const now = Date.now();
+      const emptyExpired = this.emptySince !== null && now - this.emptySince >= IDLE_GRACE_MS;
+      const finishedExpired = this.finishedSince !== null && now - this.finishedSince >= IDLE_GRACE_MS;
+      if (emptyExpired || finishedExpired) this.terminate();
+      else this.scheduleCleanup();
+    }, IDLE_GRACE_MS);
+  }
+
+  clearCleanup() {
+    if (this.idleTimer !== null) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
+  }
+
   terminate() {
     this.closed = true;
     this.stop();
+    this.clearCleanup();
     for (const client of this.clients.values()) client.ws.close(1000, 'Host closed this lobby');
     this.clients.clear();
     this.tickets.clear();
@@ -62,7 +85,12 @@ export class CrewRoom extends DurableObject {
       return reply({ ok:true });
     }
     if (path === '/abandon' && request.method === 'POST') {
-      if (this.match?.phase !== 'playing') this.terminate();
+      if (this.match?.phase === 'finished') {
+        this.resumes.clear();
+        this.terminate();
+      } else if (this.match?.phase !== 'playing') {
+        this.terminate();
+      }
       return reply({ ok: true });
     }
     if (this.closed) return bad('This lobby is closed.',410);
@@ -109,6 +137,8 @@ export class CrewRoom extends DurableObject {
     const previous = this.clients.get(ticket.id);
     const client = { id:ticket.id, plane:ticket.plane, ws:serverSocket, rateWindow:0, rate:0 };
     this.clients.set(client.id,client);
+    this.emptySince = null;
+    if (this.finishedSince === null) this.clearCleanup();
     previous?.ws.close(1000,'Replaced by a new connection');
     serverSocket.addEventListener('message',event=>this.message(client,event.data));
     serverSocket.addEventListener('close',()=>this.remove(client));
@@ -118,7 +148,13 @@ export class CrewRoom extends DurableObject {
       resume = crypto.randomUUID();
       this.resumes.set(client.id, resume);
     }
-    this.send(client,JSON.stringify({ t:'you',id:client.id,resume }));
+    const pilot = this.match?.pilots.find(item => item.id === client.id && !item.bot);
+    this.send(client,JSON.stringify({
+      t:'you',
+      id:client.id,
+      resume,
+      ...(pilot ? { inputSequence: pilot.inputSequence } : {}),
+    }));
     this.lobby();
     if (this.match) this.send(client,JSON.stringify(snapshot(this.match,Date.now())));
     return new Response(null,{
@@ -129,6 +165,10 @@ export class CrewRoom extends DurableObject {
   remove(client) {
     if (this.clients.get(client.id)!==client) return;
     this.clients.delete(client.id);
+    if (this.clients.size === 0) {
+      this.emptySince = Date.now();
+      this.scheduleCleanup();
+    }
     if (this.match) setMatchInput(this.match,client.id,null,Date.now());
     if (this.plan) this.lobby();
   }
@@ -153,18 +193,22 @@ export class CrewRoom extends DurableObject {
       }
       const members = this.plan.members.map(member=>({ ...member, plane:this.clients.get(member.id).plane }));
       this.match = createMatch(this.plan.rules,members,now);
+      this.finishedSince = null;
+      this.clearCleanup();
       this.lastTick = now;
       this.elapsed = 0;
       this.frames = 0;
       this.lobby();
       this.broadcast(snapshot(this.match,now));
+      this.stop();
       this.timer = setInterval(()=>this.tick(),25);
     }
   }
 
   tick() {
+    if (!this.match) { this.stop(); return; }
     const now = Date.now();
-    this.elapsed += Math.min(200,now-this.lastTick)/1000;
+    this.elapsed += Math.max(0, Math.min(200, now - this.lastTick)) / 1000;
     this.lastTick = now;
     let steps = 0;
     while (this.elapsed >= STEP && this.match.phase==='playing') {
@@ -179,6 +223,8 @@ export class CrewRoom extends DurableObject {
     }
     if (this.match.phase==='finished') {
       this.stop();
+      this.finishedSince = now;
+      this.scheduleCleanup();
       this.lobby();
     }
   }
