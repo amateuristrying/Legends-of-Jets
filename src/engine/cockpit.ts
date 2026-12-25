@@ -33,7 +33,19 @@ export function drawCockpit(
   if (!opacity) return;
   ctx.save();
   ctx.globalAlpha = opacity;
-  ctx.scale(width / 640, height / 360);
+
+  // Aspect-safe uniform framing: keep HUD/instruments undistorted on ultrawide and portrait viewports.
+  const baseW = 640;
+  const baseH = 360;
+  const uniformScale = Math.min(width / baseW, height / baseH);
+  const offsetX = (width - baseW * uniformScale) * 0.5;
+  const offsetY = (height - baseH * uniformScale) * 0.5;
+  const leftEdge = -offsetX / uniformScale;
+  const rightEdge = baseW + offsetX / uniformScale;
+  const bottomEdge = baseH + offsetY / uniformScale;
+
+  ctx.translate(offsetX, offsetY);
+  ctx.scale(uniformScale, uniformScale);
 
   const path = (
     points: Array<[number, number]>,
@@ -72,12 +84,19 @@ export function drawCockpit(
     ctx.fillText(value, x, y);
   };
 
-  const arch = CANOPY_ARCHES[flight.type] ?? CANOPY_ARCHES[0];
+  // Extend canopy struts gracefully past 0/640 on ultrawide screens
+  const rawArch = CANOPY_ARCHES[flight.type] ?? CANOPY_ARCHES[0];
+  const arch: Array<[number, number]> =
+    leftEdge < 0
+      ? [[leftEdge - 14, rawArch[0][1] + (0 - leftEdge) * 0.72], ...rawArch]
+      : rawArch;
+
   const canopy = (points: Array<[number, number]>) => {
     path(points, null, outline, 11);
     path(points, null, edge, 7);
     path(points.map(([x, y]) => [x, y - 1]), null, trim, 5);
-    for (const [first, last] of [[1, 2], [3, 4]]) {
+    const offset = leftEdge < 0 ? 1 : 0;
+    for (const [first, last] of [[1 + offset, 2 + offset], [3 + offset, 4 + offset]]) {
       const a = points[first];
       const b = points[last];
       if (!a || !b) continue;
@@ -94,18 +113,25 @@ export function drawCockpit(
     }
   };
   canopy(arch);
-  canopy(arch.map(([x, y]) => [640 - x, y]));
+  canopy(arch.map(([x, y]) => [baseW - x, y]));
 
-  // Glare shield & instrument dash
+  // Glare shield & instrument dash extended seamlessly to viewport edges
   const seam: Array<[number, number]> = [
+    ...(leftEdge < 0 ? [[leftEdge - 8, 286] as [number, number]] : []),
     [0, 294], [44, 315], [98, 337], [209, 337], [239, 320], [267, 316],
     [373, 316], [401, 320], [431, 337], [542, 337], [596, 315], [640, 294],
+    ...(rightEdge > baseW ? [[rightEdge + 8, 286] as [number, number]] : []),
   ];
-  path([...seam, [640, 360], [0, 360]], '#151e2a', null);
+  path([...seam, [rightEdge + 8, bottomEdge + 8], [leftEdge - 8, bottomEdge + 8]], '#151e2a', null);
   path(seam, null, outline, 7);
   path(seam.map(([x, y]) => [x, y + 1]), null, edge, 2);
   path(
-    [[0, 310], [42, 334], [93, 348], [215, 348], [250, 331], [390, 331], [425, 348], [547, 348], [598, 334], [640, 310]],
+    [
+      ...(leftEdge < 0 ? [[leftEdge - 8, 304] as [number, number]] : []),
+      [0, 310], [42, 334], [93, 348], [215, 348], [250, 331], [390, 331],
+      [425, 348], [547, 348], [598, 334], [640, 310],
+      ...(rightEdge > baseW ? [[rightEdge + 8, 304] as [number, number]] : []),
+    ],
     null,
     '#333e4c',
     3
@@ -113,18 +139,14 @@ export function drawCockpit(
   path([[294, 320], [346, 320], [340, 324], [300, 324]], '#854524', null);
   rect(301, 320, 38, 2, amber);
 
-  // HUD glass symbology
+  // Subtle glow ONLY for HUD glass lines/symbology
   ctx.shadowColor = '#102f28b0';
   ctx.shadowBlur = 2;
   const speed = String(Math.round(flight.speed * 3.6)).padStart(3, '0');
   const altitude = String(Math.round(flight.pos[1])).padStart(4, '0');
 
-  for (const [x, value, label, side] of [
-    [212, speed, 'SPD', 1] as const,
-    [428, altitude, 'ALT', -1] as const,
-  ]) {
-    text(value, x, 112, 11);
-    text(label, x, 123, 7);
+  // Speed & altitude ladders
+  for (const [x, side] of [[212, 1] as const, [428, -1] as const]) {
     path([[x, 129], [x, 211]], null, '#a8f5bfad');
     for (let row = 0; row <= 6; row++) {
       const y = 132 + row * 13;
@@ -132,6 +154,35 @@ export function drawCockpit(
       path([[x, y], [x + length * side, y]], null, glass, 1);
     }
   }
+
+  // Pitch ladder
+  ctx.save();
+  ctx.translate(320, 181);
+  ctx.rotate(-flight.roll);
+  const vertical = Math.sin(flight.pitch) * 69;
+  for (let i = -2; i <= 2; i++) {
+    const y = Math.round(vertical + i * 17);
+    const length = i === 0 ? 57 : 26;
+    path([[-length, y], [-16, y]], null, i === 0 ? glass : '#a8f5bf85');
+    path([[16, y], [length, y]], null, i === 0 ? glass : '#a8f5bf85');
+  }
+  ctx.restore();
+
+  // Heading tape ticks
+  path([[273, 242], [367, 242]], null, '#a8f5bfaf');
+  for (let i = 0; i < 13; i++) {
+    const x = 278 + i * 7;
+    path([[x, 242], [x, 238 - (i % 3 === 0 ? 3 : 0)]], null, glass);
+  }
+
+  // Reset shadowBlur immediately after glow line draws so HUD & RWR text stay razor crisp
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = 'transparent';
+
+  text(speed, 212, 112, 11);
+  text('SPD', 212, 123, 7);
+  text(altitude, 428, 112, 11);
+  text('ALT', 428, 123, 7);
 
   // Diegetic Fuel, Burn State & G-Load readout (left glass)
   const fuelRatio = flight.maxFuel > 0 ? Math.max(0, Math.min(1, flight.fuel / flight.maxFuel)) : 0;
@@ -152,27 +203,8 @@ export function drawCockpit(
   text(`G ${flight.gLoad.toFixed(1)}`, 212, 224, 8);
   text(`${burnState} ${flight.fuelBurnRate.toFixed(1)}/S`, 212, 234, 7, 'center', fuelColor);
 
-  // Pitch ladder
-  ctx.save();
-  ctx.translate(320, 181);
-  ctx.rotate(-flight.roll);
-  const vertical = Math.sin(flight.pitch) * 69;
-  for (let i = -2; i <= 2; i++) {
-    const y = Math.round(vertical + i * 17);
-    const length = i === 0 ? 57 : 26;
-    path([[-length, y], [-16, y]], null, i === 0 ? glass : '#a8f5bf85');
-    path([[16, y], [length, y]], null, i === 0 ? glass : '#a8f5bf85');
-  }
-  ctx.restore();
-
-  // Heading tape
   const heading = ((Math.round((flight.yaw * 180) / Math.PI) % 360) + 360) % 360;
   text(String(heading).padStart(3, '0') + '°', 320, 232, 10);
-  path([[273, 242], [367, 242]], null, '#a8f5bfaf');
-  for (let i = 0; i < 13; i++) {
-    const x = 278 + i * 7;
-    path([[x, 242], [x, 238 - (i % 3 === 0 ? 3 : 0)]], null, glass);
-  }
 
   // Diegetic Weapons & Lock Status inside HUD glass
   if (mission) {
