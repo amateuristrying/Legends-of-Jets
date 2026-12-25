@@ -22,7 +22,9 @@ Drag the aircraft to inspect it. Use the arrows to cycle through your unlocked f
 - In Story mission 1, watch the incoming contacts on radar. On your first encounter, the game pauses for one second, then slows down. Turn left or right and release a flare when the missile is within 640 m.
 - On touch screens, the Fire button fills red as the cannon heats up. Solid red means the gun must cool down. A red tint on either ordnance button means that weapon is empty.
 - For a first flight, try **Time Trials → Skyline Sprint**. Fly through ten gold gates above Ember Canyon. White gates show upcoming turns. Each split compares against the corresponding checkpoint in your fastest completed run.
-- On phones, turn to landscape and tap the fullscreen icon in the hangar or flight HUD. If the browser blocks fullscreen, try adding the game to your home screen. Returning to portrait pauses solo play. Online Crew matches keep running.
+- On iPhone, tap **Play** in portrait and turn sideways to launch, or rotate without tapping to choose a mode. Returning to portrait pauses solo play. Online Crew matches keep running.
+- To play without Safari tabs, choose **Share → Add to Home Screen**, leave **Open as Web App** enabled where shown, tap **Add** and open the game from its new icon. The first-visit guide can be dismissed with **Continue in Safari**. Reopen it with the fullscreen button in the browser. Safari also offers **Page Menu → More → Hide Toolbar** on supported versions.
+- On browsers with native fullscreen support, the fullscreen button in the hangar or flight HUD toggles fullscreen directly.
 - Drag the left stick to steer. You can hold **Fire** for the cannon while steering and holding **Boost** or **Brake**. Tap **Roll** or **Flare** for a single maneuver.
 - Tap the launcher below **Fire** to fire the selected weapon. The circular arrows switch between **RKT** (unguided rockets) and **MSL** (guided missiles) without firing. Both controls show remaining ammo. Wait for the missile button to turn green before launching.
 - Every player starts with **6 rockets and 2 missiles** in solo and Crew. A depot fills your aircraft to the capacities below.

@@ -1,3 +1,4 @@
+import { Wordmark } from './Wordmark';
 import { FullscreenButton } from './DisplayMode';
 import { finishCount, finishFor } from '../engine/livery';
 import { useRef } from 'react';
@@ -54,9 +55,9 @@ interface Props {
   superpowers: boolean;
   configure: (patch: Partial<Pick<GameSettings, 'botDifficulty' | 'superpowers'>>) => void;
   open: (
-    panel: 'help' | 'pilotlog' | 'maps' | 'planes' | 'settings' | 'campaign' | 'skirmish' | 'powers' | 'timetrial' | 'crew'
+    panel: 'fullscreen' | 'help' | 'pilotlog' | 'maps' | 'planes' | 'settings' | 'campaign' | 'skirmish' | 'powers' | 'timetrial' | 'crew'
   ) => void;
-  launch: (mode: 'endless' | 'survival') => void;
+  play: () => void;
   cycle: (dir: number) => void;
   rotate: (angle: number) => void;
   sound: boolean;
@@ -78,7 +79,7 @@ export function Hangar({
   superpowers,
   configure,
   open,
-  launch,
+  play,
   cycle,
   rotate,
   sound,
@@ -94,15 +95,6 @@ export function Hangar({
   const hasBots = modeNames[mode] !== 'Time Trials' && modeNames[mode] !== 'Free Flight';
   const powersEnabled = dedicated || superpowers;
   const drag = useRef<number | null>(null);
-  const play = (index: number) => {
-    switch (modeNames[index]) {
-      case 'Survival': return launch('survival');
-      case 'Free Flight': return launch('endless');
-      case 'Superpowers': return open('powers');
-      case 'Time Trials': return open('timetrial');
-      case 'Team Battle': return open('skirmish');
-    }
-  };
   const stats = [
     ['speed', 'Speed', aircraft.speed, 128],
     ['agility', 'Agility', aircraft.turn, 1.32],
@@ -111,14 +103,7 @@ export function Hangar({
   return (
     <main id="hangar" inert={inactive} aria-label="Flight deck">
       <header className="deck-header" data-hangar-intro>
-        <div className="wordmark">
-          <svg width="57" height="36" viewBox="0 0 64 40" fill="currentColor" aria-hidden="true">
-            <path d="M0 5h24l3 6H6zm8 9h17l2 5H13zm8 8h10l2 5h-7zM64 5H40l-3 6h21zm-8 9H39l-2 5h14zm-8 8H38l-2 5h7zM32 1l6 20-6 17-6-17z" />
-          </svg>
-          <strong>
-            Legends <em>of</em> Jets
-          </strong>
-        </div>
+        <Wordmark />
         <nav aria-label="Main">
           <span aria-current="page">
             <Icon name="fly" />
@@ -149,7 +134,7 @@ export function Hangar({
             <Icon name={sound ? 'sound' : 'mute'} />
             {unlockMusic && <span className="music-hint">Play music</span>}
           </button>
-          <FullscreenButton notify={notify} />
+          <FullscreenButton notify={notify} onOptions={() => open('fullscreen')} />
           <button aria-label="Settings" title="Settings" onClick={() => open('settings')}>
             <Icon name="settings" />
           </button>
@@ -271,7 +256,7 @@ export function Hangar({
               key={label}
               className={'mode art-' + [3, 4, 5, 2, 1][i]}
               aria-pressed={i === mode}
-              onClick={() => (i === mode ? play(i) : selectMode(i))}
+              onClick={() => (i === mode ? play() : selectMode(i))}
             >
               {i === mode && (
                 <i>
@@ -281,7 +266,7 @@ export function Hangar({
               <strong>{label}</strong>
             </button>
           ))}
-          <button className="launch" onClick={() => play(mode)} aria-label={'Play ' + modeNames[mode]}>
+          <button className="launch" onClick={play} aria-label={'Play ' + modeNames[mode]}>
             <strong>Play</strong>
             <Icon name="go" />
           </button>

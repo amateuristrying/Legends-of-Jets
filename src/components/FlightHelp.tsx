@@ -54,7 +54,13 @@ export function FlightHelp({ settings, close }: { settings: GameSettings; close:
       'Why can I hear music but no engine?',
       [
         'Check Engine & Tactical Audio and SFX Volume in Settings. Music has its own switch and volume. Engine sound starts in flight. Tap the game again after returning from another app.',
-        'On phones, turn to landscape. Use the fullscreen icon where supported. Returning to portrait stops solo play, but online matches keep running.',
+      ],
+    ],
+    [
+      'How do I play fullscreen on iPhone?',
+      [
+        'In Safari, tap Share → Add to Home Screen. Leave Open as Web App on if shown, tap Add, then launch Legends of Jets from its icon. The fullscreen button in the browser reopens these options.',
+        'For a quick start, tap Play in portrait and turn sideways. Rotate without tapping to choose a mode in the hangar. Returning to portrait pauses solo play. Crew matches keep running.',
       ],
     ],
   ] as const;

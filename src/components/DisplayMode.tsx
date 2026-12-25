@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Wordmark } from './Wordmark';
 
 type FullDocument = Document & {
   webkitFullscreenElement?: Element;
@@ -8,6 +9,41 @@ type FullRoot = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
 
 const portrait = '(orientation: portrait) and (any-pointer: coarse)';
 const standalone = '(display-mode: standalone), (display-mode: fullscreen)';
+
+function isIPhone() {
+  return /iPhone|iPod/i.test(navigator.userAgent);
+}
+
+export function launchedFromHomeScreen() {
+  return Boolean((navigator as Navigator & { standalone?: boolean }).standalone || matchMedia(standalone).matches);
+}
+
+const guideKey = 'legends-iphone-fullscreen-v1';
+
+function needsIPhoneOptions() {
+  if (!isIPhone()) return false;
+  const root = document.documentElement as FullRoot;
+  return !(root.requestFullscreen || root.webkitRequestFullscreen);
+}
+
+export function showInitialFullscreenGuide() {
+  if (!needsIPhoneOptions() || launchedFromHomeScreen() || !/^https?:$/.test(location.protocol)) return false;
+  try {
+    return localStorage.getItem(guideKey) !== 'seen';
+  } catch {
+    // Keep setup available through the button without interrupting every visit.
+    return false;
+  }
+}
+
+export function rememberFullscreenGuide() {
+  try {
+    localStorage.setItem(guideKey, 'seen');
+  } catch {
+    // Storage can be disabled in an embedded browser.
+  }
+}
+
 export function mobilePortrait() {
   return matchMedia(portrait).matches || (navigator.maxTouchPoints > 0 && innerHeight >= innerWidth);
 }
@@ -19,19 +55,29 @@ export function useLandscape() {
     const mq = matchMedia(portrait);
     mq.addEventListener('change', update);
     window.addEventListener('resize', update);
+    window.addEventListener('pageshow', update);
+    update();
     return () => {
       mq.removeEventListener('change', update);
       window.removeEventListener('resize', update);
+      window.removeEventListener('pageshow', update);
     };
   }, []);
   return blocked;
 }
 
-const doc = document as FullDocument;
-const root = document.documentElement as FullRoot;
-const isFull = () => Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
-export function FullscreenButton({ notify, label = false }: { notify: (msg: string) => void; label?: boolean }) {
+const isFull = () => Boolean(document.fullscreenElement || (document as FullDocument).webkitFullscreenElement);
+interface FullscreenProps {
+  notify: (message: string) => void;
+  onOptions: () => void;
+  label?: boolean;
+}
+
+export function FullscreenButton({ notify, onOptions, label = false }: FullscreenProps) {
+  const doc = document as FullDocument;
+  const root = doc.documentElement as FullRoot;
   const [active, setActive] = useState(isFull);
+  const offerOptions = needsIPhoneOptions();
   useEffect(() => {
     const update = () => setActive(isFull());
     doc.addEventListener('fullscreenchange', update);
@@ -48,6 +94,7 @@ export function FullscreenButton({ notify, label = false }: { notify: (msg: stri
         else await doc.webkitExitFullscreen?.();
         return;
       }
+      if (offerOptions) return onOptions();
       if (root.requestFullscreen) await root.requestFullscreen();
       else if (root.webkitRequestFullscreen) await root.webkitRequestFullscreen();
       else throw Error();
@@ -60,15 +107,22 @@ export function FullscreenButton({ notify, label = false }: { notify: (msg: stri
         }
       }
     } catch {
+      if (isIPhone() && !isFull()) return onOptions();
       notify(
         'Fullscreen unavailable here. Use Share or the browser menu → Add to Home Screen, then open the game from there.'
       );
     }
   }
-  if (!active && matchMedia(standalone).matches) return null;
-  const title = active ? 'Exit fullscreen' : 'Enter fullscreen';
+  if (!active && launchedFromHomeScreen()) return null;
+  const title = active ? 'Exit fullscreen' : offerOptions ? 'Fullscreen options' : 'Enter fullscreen';
   return (
-    <button className="full-toggle" aria-label={title} title={title} onClick={toggle}>
+    <button
+      className="full-toggle"
+      aria-label={title}
+      aria-haspopup={offerOptions ? 'dialog' : undefined}
+      title={title}
+      onClick={toggle}
+    >
       <svg
         width="19"
         height="19"
@@ -89,8 +143,52 @@ export function FullscreenButton({ notify, label = false }: { notify: (msg: stri
   );
 }
 
-export function RotateScreen({ online }: { online: boolean }) {
+interface RotateProps {
+  online: boolean;
+  plane: number;
+  mode?: string;
+  queued: boolean;
+  onQueue: (queued: boolean) => void;
+  onOptions?: () => void;
+}
+
+export function RotateScreen({ online, plane, mode, queued, onQueue, onOptions }: RotateProps) {
   const [hint, setHint] = useState('');
+  if (isIPhone() && mode) {
+    return (
+      <section className="portrait-launch" role="dialog" aria-modal="true" aria-label="Legends of Jets">
+        <Wordmark />
+        <div className={`plane-art p${plane}`} aria-hidden="true" />
+        <div className="launch-options">
+          <div aria-live="polite">
+            <span className="eyebrow">{queued ? mode + ' selected' : 'Quick launch'}</span>
+            <h1>{queued ? 'Turn to launch' : mode}</h1>
+            <p>
+              {queued
+                ? 'Turn your iPhone sideways to continue. If the screen stays upright, turn off Portrait Orientation Lock.'
+                : 'Tap Play, then turn sideways. Turn without tapping to open the hangar.'}
+            </p>
+          </div>
+          <button
+            className="portrait-play"
+            data-queued={queued || undefined}
+            aria-label={queued ? 'Cancel launch' : 'Play ' + mode}
+            onClick={() => onQueue(!queued)}
+          >
+            {queued ? (
+              'Cancel launch'
+            ) : (
+              <>
+                Play <i aria-hidden="true" className="deck-mark" />
+              </>
+            )}
+          </button>
+          {onOptions && <FullscreenButton label notify={setHint} onOptions={onOptions} />}
+          {hint && <p role="status">{hint}</p>}
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="rotate-screen" role="dialog" aria-modal="true" aria-label="Rotate to landscape">
       <div>
@@ -110,9 +208,58 @@ export function RotateScreen({ online }: { online: boolean }) {
         <h1>Rotate to fly</h1>
         <p>Turn your device sideways. If the screen stays upright, turn off rotation lock.</p>
         {online && <p>Your Crew match is still running.</p>}
-        <FullscreenButton label notify={setHint} />
+        {onOptions && <FullscreenButton label notify={setHint} onOptions={onOptions} />}
         {hint && <p role="status">{hint}</p>}
       </div>
     </section>
+  );
+}
+
+export function FullscreenOptions({ online, close }: { online: boolean; close: () => void }) {
+  return (
+    <div className="modal-backdrop display-options" onClick={close}>
+      <section
+        className="modal-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="display-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button className="close-btn" onClick={close} aria-label="Close fullscreen options">
+          ×
+        </button>
+        <Wordmark />
+        <h2 id="display-title">Play without tabs</h2>
+        <div className="display-choices">
+          <div>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7 8H4v13h16V8h-3M12 15V2m-5 5 5-5 5 5" />
+            </svg>
+            <h3>From your Home Screen</h3>
+            <p>
+              In Safari, tap <b>Share</b> → <b>Add to Home Screen</b>. Keep <b>Open as Web App</b> on if shown. Tap{' '}
+              <b>Add</b>, then launch the game from its icon.
+            </p>
+          </div>
+          <div>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="2" y="4" width="20" height="16" rx="3" />
+              <path d="M2 10h20M6 7h1m3 0h1" />
+            </svg>
+            <h3>In Safari</h3>
+            <p>
+              Tap the <b>Page Menu</b> by Safari’s address bar, then <b>More (…)</b> → <b>Hide Toolbar</b> if
+              available.
+            </p>
+          </div>
+        </div>
+        {online && <p className="live-crew">Your Crew match is still running.</p>}
+        <button className="primary" onClick={close}>
+          {navigator.userAgent.includes('Version/') && navigator.userAgent.includes('Safari/')
+            ? 'Continue in Safari'
+            : 'Continue here'}
+        </button>
+      </section>
+    </div>
   );
 }

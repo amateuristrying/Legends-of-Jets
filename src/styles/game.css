@@ -1549,6 +1549,7 @@ kbd {
 .power-hud i {position:absolute;bottom:0;left:0;width:100%;height:3px;transform-origin:left;background:currentColor;}
 @media (orientation:landscape) and (any-pointer:coarse) {
   #hangar {
+    padding-top:env(safe-area-inset-top);
     padding-left:max(var(--edge),env(safe-area-inset-left));
     padding-right:max(var(--edge),env(safe-area-inset-right));
     padding-bottom:max(4vh,env(safe-area-inset-bottom));
@@ -1803,4 +1804,74 @@ kbd {
   .evasion-lesson strong {margin:1px 0;font-size:17px;}
   .evasion-lesson small {font-size:9px;}
   .evasion-lesson span {font-size:11px;}
+}
+
+/* iPhone quick launch. Portrait can queue a flight, the simulator stays paused. */
+.portrait-launch {
+  position:fixed;inset:0;z-index:1000;
+  display:grid;justify-items:center;grid-template-rows:auto minmax(105px,1fr) auto;
+  padding:max(27px,calc(env(safe-area-inset-top) + 10px)) 24px max(20px,calc(env(safe-area-inset-bottom) + 8px));
+  background:
+    linear-gradient(180deg,#04152acd, transparent 27%,#07122321 36%,#061327ec 61%,#040e1d 88%),
+    var(--alpine-image) 73% center / cover;
+  text-align:center;overflow-y:auto;overscroll-behavior:contain;color:#fff;
+}
+.portrait-launch .wordmark {gap:9px;}
+.portrait-launch .wordmark strong {display:block;font-size:24px;}
+.portrait-launch .wordmark svg {width:40px;}
+.portrait-launch .plane-art {width:min(100%,420px);height:100%;margin:0;transform:rotate(-6deg);}
+.portrait-launch .launch-options {width:min(100%,340px);}
+.portrait-launch h1 {
+  margin:8px 0 12px;font-size:clamp(36px,12vw,52px);line-height:1;
+  letter-spacing:-.025em;font-weight:900;text-transform:uppercase;transform:skew(-9deg);
+  font-variation-settings:"wdth" 70;
+}
+.portrait-launch p {color:#d0deef;margin:0 auto;max-width:31ch;line-height:1.45;font-size:15px;}
+.portrait-play {
+  display:flex;align-items:center;justify-content:center;gap:9px;width:100%;
+  min-height:56px;border-radius:5px;margin:22px 0 6px;
+  text-transform:uppercase;color:white;font-size:23px;font-weight:900;
+  font-variation-settings:"wdth" 80;background:linear-gradient(115deg,#ff843f,#e64615);
+}
+.portrait-play .deck-mark {width:17px;height:15px;transform:rotate(90deg);background:white;}
+.portrait-play[data-queued] {font-size:15px;background:#172b43;border:1px solid #acc9f03b;}
+.portrait-launch .full-toggle {min-height:46px;font-size:14px;font-weight:600;color:#bae2ff;}
+.display-options {
+  z-index:1010;padding:max(10px,env(safe-area-inset-top)) max(15px,env(safe-area-inset-right))
+    max(10px,env(safe-area-inset-bottom)) max(15px,env(safe-area-inset-left));
+}
+.display-options .modal-panel {
+  width:min(620px,100%);max-height:100%;border-radius:10px;padding:22px;
+}
+.display-options .close-btn {width:44px;height:44px;right:6px;top:5px;}
+.display-options .modal-panel h2 {
+  font-size:clamp(25px,7vw,36px);font-weight:900;transform:skew(-8deg);
+  font-variation-settings:"wdth" 72;letter-spacing:-.02em;margin:6px 0 18px;
+}
+.display-choices {display:grid;gap:20px;}
+.display-choices svg {
+  width:23px;height:23px;fill:none;stroke:var(--orange);stroke-width:1.8;
+  stroke-linecap:round;stroke-linejoin:round;float:left;margin-right:10px;
+}
+.display-options .display-choices h3 {font-size:16px;font-weight:750;line-height:23px;margin:0 0 7px;}
+.display-options .display-choices p {margin:0;color:#c5d3e3;font-size:14px;line-height:1.45;}
+.display-choices b {color:white;font-weight:650;}
+.display-options .primary {font-weight:700;width:100%;min-height:44px;margin-top:20px;}
+.display-options .live-crew {color:#ffbe94;margin:10px 0 0;}
+@media (orientation:landscape) {
+  .display-options .modal-panel {padding:14px 20px;}
+  .display-options .modal-panel h2 {font-size:26px;margin:2px 0 14px;}
+  .display-choices {grid-template-columns:1.1fr 1fr;gap:24px;}
+  .display-options .primary {margin-top:14px;}
+}
+.display-options .wordmark {gap:7px;}
+.display-options .wordmark strong {display:block;font-size:18px;}
+.display-options .wordmark svg {width:29px;height:21px;}
+@media (orientation:portrait) {
+  .display-options {
+    background:linear-gradient(#02112575,#081523c9),var(--alpine-image) 72% center / cover;
+    padding-inline:18px;
+  }
+  .display-options .modal-panel {width:min(100%,400px);max-width:100%;}
+  .display-options .modal-panel h2 {margin:16px 0 20px;}
 }

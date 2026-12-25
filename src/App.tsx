@@ -35,7 +35,14 @@ import {
   wingtipPositions,
 } from './engine/world';
 import { cameraAt, Renderer, type CameraState, type RenderObject, type RenderTrail, type TrailSample } from './engine/renderer';
-import { FullscreenButton, RotateScreen, useLandscape } from './components/DisplayMode';
+import {
+  FullscreenButton,
+  FullscreenOptions,
+  rememberFullscreenGuide,
+  RotateScreen,
+  showInitialFullscreenGuide,
+  useLandscape,
+} from './components/DisplayMode';
 import { POWER_NAMES, POWERS, POWER_DURATION } from './engine/powers';
 import { rescueShot } from './engine/rescue';
 import { RESCUE_DURATION, interpolateFlight, newFlight, SIM_STEP, stepFlight, views } from './engine/flight';
@@ -61,7 +68,7 @@ import {
 } from './engine/storage';
 import { CrewClient, type CrewSnapshot } from './engine/crew';
 import { CREW_STEP, CrewPrediction, CrewTimeline, sampleCrewEntities, sampleCrewPilot } from './engine/crew-sync';
-import { Hangar } from './components/Hangar';
+import { Hangar, modeNames } from './components/Hangar';
 import { GameLoading, useGameMotion } from './components/game-motion';
 import { CampaignModal } from './components/CampaignModal';
 import { CrewModal } from './components/CrewModal';
@@ -76,6 +83,7 @@ type ModalId =
   | 'settings'
   | 'campaign'
   | 'help'
+  | 'fullscreen'
   | 'skirmish'
   | 'powers'
   | 'timetrial'
@@ -213,6 +221,7 @@ export const App: React.FC = () => {
   const [pilotLog, setPilotLog] = useState<PilotLog>(() => loadPilotLog());
   const [scene, setScene] = useState<'hangar' | 'flight'>('hangar');
   const [modeIndex, setModeIndex] = useState(0);
+  const [playOnRotate, setPlayOnRotate] = useState(false);
   const orbit = useRef(0);
   const alpine = useRef<HTMLDivElement>(null);
   const photo = useRef({...DEFAULT_PHOTO});
@@ -220,7 +229,7 @@ export const App: React.FC = () => {
   const stick = useRef<[number,number]>([0,0]);
   const [needsMusicTap, setNeedsMusicTap] = useState(false);
   const lastAudio = useRef({sound:true,music:true});
-  const [modal, setModal] = useState<ModalId>(null);
+  const [modal, setModal] = useState<ModalId>(() => showInitialFullscreenGuide() ? 'fullscreen' : null);
   const [loading, setLoading] = useState(true);
   const [loadStatus, setLoadStatus] = useState('Preparing terrain and aircraft…');
   const [toastMsg, setToastMsg] = useState<string>('');
@@ -299,16 +308,16 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  const activateAudio = useCallback((fromGesture = true) => {
-    if (blockedRef.current || document.hidden) return;
+  const activateAudio = useCallback((fromGesture = true, prepareOnly = false) => {
+    if ((blockedRef.current && !prepareOnly) || document.hidden) return;
     const music = musicRef.current;
-    music?.sync();
+    if (!prepareOnly) music?.sync();
     if (!settingsRef.current.sound && !music?.needsGain && !audioRef.current) return;
     try {
       const audio = (audioRef.current ??= new TacticalAudio());
       audio.resume(fromGesture);
       // Leave the streaming element independent while Web Audio is blocked.
-      if (audio.context.state === 'running') music?.connectVolume(audio.context);
+      if (!prepareOnly && audio.context.state === 'running') music?.connectVolume(audio.context);
     } catch {
       /* audio optional */
     }
@@ -510,6 +519,35 @@ export const App: React.FC = () => {
     },
     [activateAudio]
   );
+
+  const openPanel = useCallback((panel: ModalId) => {
+    if (panel === 'skirmish' || panel === 'powers') {
+      const { map, atmosphere, botDifficulty } = settingsRef.current;
+      setSkirmishCfg(prev => ({
+        ...prev, map, atmosphere,
+        difficulty: botDifficulty === 'auto' ? 'veteran' : botDifficulty,
+      }));
+    }
+    setModal(panel);
+  }, []);
+
+  const playSelected = useCallback(() => {
+    switch (modeNames[modeIndex]) {
+      case 'Survival': return launchMode('survival');
+      case 'Free Flight': return launchMode('endless');
+      case 'Superpowers': return openPanel('powers');
+      case 'Time Trials': return openPanel('timetrial');
+      case 'Team Battle': return openPanel('skirmish');
+    }
+  }, [modeIndex, launchMode, openPanel]);
+
+  // A portrait launch is a single intent. Only consume it after the renderer
+  // has drawn its first landscape frame, never when returning to a live match.
+  useEffect(() => {
+    if (!playOnRotate || blocked || loading || modal === 'fullscreen') return;
+    setPlayOnRotate(false);
+    if (scene === 'hangar' && !modal) playSelected();
+  }, [playOnRotate, blocked, loading, scene, modal, playSelected]);
 
   const returnToHangar = useCallback((keepLobby = false) => {
     trailRef.current = [];
@@ -1508,6 +1546,8 @@ export const App: React.FC = () => {
     };
   }, [activeAtmosphere, activeMap, cycleView, showToast]);
 
+  const showRotate = blocked && modal !== 'fullscreen';
+  const onlineFlight = scene === 'flight' && missionRef.current?.mode === 'crew';
   const unlockMusic = needsMusicTap && settings.music && settings.musicVolume > 0;
   const currentPlaneSpec = planes[settings.plane] ?? planes[0];
   const currentMapSpec = maps[settings.map] ?? maps[0];
@@ -1515,7 +1555,7 @@ export const App: React.FC = () => {
 
   return (
     <>
-    <div ref={uiRef} inert={blocked} aria-hidden={blocked || undefined}>
+    <div ref={uiRef} inert={showRotate} aria-hidden={showRotate || undefined}>
       {scene === 'hangar' && <div ref={alpine} className="alpine" aria-hidden="true"/>}
       <canvas id="scene" ref={sceneRef} aria-label="Flight world" />
       <canvas id="overlay" ref={overlayRef} aria-hidden="true" />
@@ -1550,16 +1590,8 @@ export const App: React.FC = () => {
           map={currentMapSpec.name}
           atmosphere={settings.atmosphere}
           inactive={loading || Boolean(modal)}
-          open={panel=>{
-            if (panel === 'skirmish' || panel === 'powers') {
-              setSkirmishCfg(prev => ({
-                ...prev, map: settings.map, atmosphere: settings.atmosphere,
-                difficulty: settings.botDifficulty === 'auto' ? 'veteran' : settings.botDifficulty,
-              }));
-            }
-            setModal(panel);
-          }}
-          launch={launchMode}
+          open={openPanel}
+          play={playSelected}
         />
       )}
 
@@ -1573,7 +1605,7 @@ export const App: React.FC = () => {
               </small>
             </div>
             <div className="hud-actions">
-              <FullscreenButton notify={showToast} />
+              <FullscreenButton notify={showToast} onOptions={() => setModal('fullscreen')} />
               <button
                 aria-expanded={mapVisible}
                 onClick={() => setMapVisible((v) => !v)}
@@ -1836,6 +1868,12 @@ export const App: React.FC = () => {
       )}
 
       {/* ==================== MODALS ==================== */}
+      {modal === 'fullscreen' && (
+        <FullscreenOptions online={onlineFlight} close={() => {
+          rememberFullscreenGuide();
+          setModal(null);
+        }} />
+      )}
       {modal === 'help' && <FlightHelp settings={settings} close={() => setModal(null)} />}
       {modal === 'campaign' && (
         <CampaignModal
@@ -2322,7 +2360,19 @@ export const App: React.FC = () => {
         </div>
       )}
     </div>
-    {blocked && <RotateScreen online={scene === 'flight' && missionRef.current?.mode === 'crew'} />}
+    {showRotate && (
+      <RotateScreen
+        online={onlineFlight}
+        onOptions={modal ? undefined : () => setModal('fullscreen')}
+        plane={currentPlaneSpec.id}
+        mode={scene === 'hangar' && !modal ? modeNames[modeIndex] : undefined}
+        queued={playOnRotate}
+        onQueue={queued => {
+          if (queued) activateAudio(true, true);
+          setPlayOnRotate(queued);
+        }}
+      />
+    )}
     </>
   );
 };
