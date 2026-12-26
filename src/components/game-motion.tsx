@@ -3,10 +3,9 @@ import { gsap } from 'gsap';
 
 const motionAllowed = '(prefers-reduced-motion: no-preference)';
 
-export function GameLoading({ ready, status, progress = 0 }: { ready: boolean; status: string; progress?: number }) {
+export function GameLoading({ ready, status }: { ready: boolean; status: string }) {
   const screen = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(true);
-  const pct = Math.max(0, Math.min(100, Math.round(ready ? 100 : progress)));
 
   useLayoutEffect(() => {
     const element = screen.current;
@@ -20,7 +19,7 @@ export function GameLoading({ ready, status, progress = 0 }: { ready: boolean; s
       setVisible(false);
       return;
     }
-    const tween = gsap.to(element, { opacity: 0, duration: 0.28, delay: 0.22, ease: 'power2.out', onComplete: () => setVisible(false) });
+    const tween = gsap.to(element, { opacity: 0, duration: 0.26, ease: 'power2.out', onComplete: () => setVisible(false) });
     return () => { tween.kill(); };
   }, [ready]);
 
@@ -28,20 +27,8 @@ export function GameLoading({ ready, status, progress = 0 }: { ready: boolean; s
     <div id="loading" ref={screen} role="status">
       <i className="deck-mark" aria-hidden="true" />
       <div className="brand">LEGENDS <span>OF</span> JETS</div>
-      <p aria-live="polite">{status}</p>
-      <div className="load-row">
-        <div
-          className="loadtrack"
-          role="progressbar"
-          aria-label="Loading progress"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={pct}
-        >
-          <i style={{ width: `${pct}%` }} />
-        </div>
-        <span className="load-pct">{pct}%</span>
-      </div>
+      <p>{status}</p>
+      <div className="loadtrack" aria-hidden="true"><i /></div>
     </div>
   );
 }

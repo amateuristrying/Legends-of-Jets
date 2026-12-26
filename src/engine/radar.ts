@@ -13,8 +13,6 @@ import {
   getTerrainRevision,
   GLACIER_VAULT,
   height,
-  nearbyRefuelStations,
-  nearestRefuelPoint,
   scale,
   scorchAt,
   sub,
@@ -228,28 +226,6 @@ export class Radar {
     ctx.fill();
     ctx.stroke();
     ctx.restore();
-
-    // Procedural world refuel outposts (for open exploration across the infinite map)
-    if (mission.mode !== 'timetrial') {
-      const readyMap = mission.worldRefuelReadyAt;
-      for (const station of nearbyRefuelStations(flight.pos[0], flight.pos[2], map, 3600)) {
-        const ready = (readyMap?.[station.id] ?? 0) <= mission.time;
-        const [sx, sy] = screen(station.pos);
-        ctx.save();
-        ctx.fillStyle = !ready ? '#3b6963' : flight.lowFuel ? '#ff9f66' : '#45ffd2';
-        ctx.strokeStyle = ready ? '#e8fff9' : '#739994';
-        ctx.lineWidth = 0.9;
-        ctx.beginPath();
-        ctx.moveTo(sx, sy - 4);
-        ctx.lineTo(sx + 4, sy);
-        ctx.lineTo(sx, sy + 4);
-        ctx.lineTo(sx - 4, sy);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
 
     // Ground targets
     for (const gt of mission.groundTargets) {
@@ -696,16 +672,11 @@ export function drawCombatHud(
     }
   }
 
-  // Nearest Refuel & Rearm 3D diamond icon (central depot or procedural outpost)
-  const nearestDepot = nearestRefuelPoint(
-    flight.pos,
-    map,
-    (id) => (mission.worldRefuelReadyAt?.[id] ?? 0) <= mission.time
-  );
-  const depotPos = nearestDepot.pos;
+  // Central Volcano Refuel & Rearm 3D diamond icon
+  const depotPos = centralRefuelPosition(map);
   const depotDist = Math.round(dist3(flight.pos, depotPos));
   const depotPt = project(depotPos, camera, width, height);
-  if (depotPt && mission.mode !== 'timetrial' && (depotDist < 1000 || flight.lowFuel || flight.flameout)) {
+  if (depotPt && mission.mode !== 'timetrial' && (depotDist<600 || flight.lowFuel)) {
     const dx = clamp(depotPt[0], 22, width - 24);
     const dy = clamp(depotPt[1], 22, height - 24);
     const depotColor = flight.lowFuel || flight.flameout ? '#58ffd7' : '#45ffd2bb';
@@ -721,7 +692,7 @@ export function drawCombatHud(
     ctx.stroke();
     ctx.font = 'bold 9px monospace';
     ctx.fillText(`REFUEL · ${depotDist}M`, Math.min(dx + 10, width - 86), dy + 3);
-  } else if (mission.mode !== 'timetrial' && (flight.lowFuel || flight.flameout)) {
+  } else if (flight.lowFuel || flight.flameout) {
     drawEdgeArrow(ctx, depotPos, camera, width, height, '#45ffd2', 'REFUEL');
   }
 

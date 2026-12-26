@@ -291,7 +291,6 @@ export interface MissionState {
   ceilingViolationTime: number;
   timeLimitRemaining: number | null;
   refuelCooldown: number;
-  worldRefuelReadyAt?: Record<string, number>;
   triggeredBeats: Set<string>;
   // Crew-specific overlay fields
   arena?: { center: Vec3; radius: number };

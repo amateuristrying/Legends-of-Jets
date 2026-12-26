@@ -26,7 +26,6 @@ import {
   GLACIER_VAULT,
   height,
   maps,
-  nearbyRefuelStations,
   planes,
   pruneTrail,
   recordTrailSample,
@@ -233,7 +232,6 @@ export const App: React.FC = () => {
   const [modal, setModal] = useState<ModalId>(() => showInitialFullscreenGuide() ? 'fullscreen' : null);
   const [loading, setLoading] = useState(true);
   const [loadStatus, setLoadStatus] = useState('Preparing terrain and aircraft…');
-  const [loadProgress, setLoadProgress] = useState(0);
   const [toastMsg, setToastMsg] = useState<string>('');
   const [mapVisible, setMapVisible] = useState(true);
   const [viewIndex, setViewIndex] = useState(0);
@@ -802,61 +800,15 @@ export const App: React.FC = () => {
     const ctx = overlay.getContext('2d')!;
 
     const preview = { angle: 0, time: 0, plane:settingsRef.current.plane, transition:0 };
-    let cancelled = false;
-    let modelsLoaded = false;
-    let safetyTimer: number | undefined;
-    const clearSafetyTimer = () => {
-      if (safetyTimer !== undefined) {
-        window.clearTimeout(safetyTimer);
-        safetyTimer = undefined;
+    try {
+      if (!rendererRef.current) {
+        const renderer = new Renderer(canvas);
+        rendererRef.current = renderer;
       }
-    };
-    const armSafetyTimer = () => {
-      clearSafetyTimer();
-      safetyTimer = window.setTimeout(() => {
-        safetyTimer = undefined;
-        if (cancelled) return;
-        modelsLoaded = true;
-        setLoadProgress(100);
-        setLoading(false);
-      }, 8000);
-    };
-    const onProgress = (pct: number, status: string) => {
-      if (cancelled) return;
-      setLoadProgress((prev) => (pct > prev ? pct : prev));
-      setLoadStatus(status);
-    };
-    const attachRenderer = (renderer: Renderer) => {
-      rendererRef.current = renderer;
-      armSafetyTimer();
-      renderer.modelsReady.finally(() => {
-        if (cancelled || rendererRef.current !== renderer) return;
-        clearSafetyTimer();
-        modelsLoaded = true;
-        setLoadProgress(100);
-        if (drewFirstFrame) setLoading(false);
-      });
-    };
-    const initRenderer = () => {
-      if (cancelled || rendererRef.current) return;
-      try {
-        attachRenderer(new Renderer(canvas, onProgress));
-      } catch (error) {
-        console.error(error);
-        if (!cancelled) setLoadStatus('WebGL2 could not start. Enable hardware acceleration in your browser.');
-      }
-    };
-    let bootFrame = 0;
-    if (!rendererRef.current) {
-      // Yield one frame so the loading UI visibly paints initial progress before synchronous GL shader compile.
-      onProgress(6, 'Starting WebGL2 engine…');
-      bootFrame = requestAnimationFrame(() => {
-        bootFrame = 0;
-        initRenderer();
-      });
-    } else {
-      modelsLoaded = true;
-      setLoadProgress(100);
+    } catch (error) {
+      console.error(error);
+      setLoadStatus('WebGL2 could not start. Enable hardware acceleration in your browser.');
+      return;
     }
 
     let rafId = 0;
@@ -873,24 +825,18 @@ export const App: React.FC = () => {
     // WebGL resources become invalid when a mobile OS reclaims the graphics context.
     const onContextLost = (event: Event) => {
       event.preventDefault();
-      clearSafetyTimer();
-      rendererRef.current?.dispose();
       rendererRef.current = null;
       drewFirstFrame = false;
-      modelsLoaded = false;
       savePhoto.current = false;
       if (sceneStateRef.current === 'flight' && !modalRef.current && missionRef.current?.mode !== 'crew') {
         setModal('pause');
       }
-      setLoadProgress(0);
       setLoadStatus('Waiting for graphics to reconnect…');
       setLoading(true);
     };
     const onContextRestored = () => {
-      if (cancelled) return;
       try {
-        modelsLoaded = false;
-        attachRenderer(new Renderer(canvas, onProgress));
+        rendererRef.current = new Renderer(canvas);
         lastTime = undefined;
         accumulator = 0;
         crewAccumulator = 0;
@@ -1317,35 +1263,12 @@ export const App: React.FC = () => {
         }
 
         // 3D Central Volcano Refuel & Rearm Beacon (all maps & modes)
-        if (!composing && m.mode !== 'timetrial') {
-          objects.push({
-            kind: 'refuel',
-            pos: centralRefuelPosition(curMap),
-            scale: 1,
-            size: 3.8,
-          });
-          // Procedural world aerial refuel outposts (ring + glowing core beacon)
-          const readyMap = m.worldRefuelReadyAt;
-          for (const station of nearbyRefuelStations(pose.pos[0], pose.pos[2], curMap, 3400)) {
-            const ready = (readyMap?.[station.id] ?? 0) <= m.time;
-            objects.push({
-              kind: 'refuel',
-              pos: station.pos,
-              scale: ready ? 0.95 : 0.65,
-              size: ready ? 3.9 : 2.2,
-              opacity: ready ? 1 : 0.35,
-            });
-            objects.push({
-              kind: 'rearm',
-              pos: station.pos,
-              yaw: station.yaw,
-              tint: ready ? [0.24, 1.0, 0.86] : [0.32, 0.48, 0.46],
-              scale: station.radius / 28,
-              size: ready ? 4.4 : 2.4,
-              opacity: ready ? 0.96 : 0.25,
-            });
-          }
-        }
+        if (!composing && m.mode !== 'timetrial') objects.push({
+          kind: 'refuel',
+          pos: centralRefuelPosition(curMap),
+          scale: 1,
+          size: 3.8,
+        });
         // 3D Escort Extraction Zone beacon (Level 9)
         if (!composing && m.extractionPos) {
           objects.push({
@@ -1378,15 +1301,8 @@ export const App: React.FC = () => {
         }
         for (const ring of composing || m.mode === 'timetrial' ? [] : m.rearmRings) {
           const ready = ring.readyAt <= m.time;
-          objects.push({
-            kind: 'rearm',
-            pos: ring.pos,
-            yaw: ring.yaw,
-            tint: ready ? undefined : [0.35, 0.5, 0.48],
-            scale: ring.radius / 28,
-            size: ready ? 4.3 : 2.4,
-            opacity: ready ? 1 : 0.26,
-          });
+          objects.push({ kind: 'rearm', pos: ring.pos, yaw: ring.yaw,
+            scale: ring.radius / 28, size: ready ? 4.3 : 2.4 });
         }
         if (m.phase === 'relay') {
           for (const rel of RELAYS) {
@@ -1547,7 +1463,7 @@ export const App: React.FC = () => {
         if (alpine.current.style.getPropertyValue('--dusk') !== dusk) alpine.current.style.setProperty('--dusk', dusk);
       }
       const quality = settingsRef.current.quality;
-      if (!inHangar && !modalRef.current && quality === 'auto' && simTimeRef.current > 1.5) {
+      if (!inHangar && !modalRef.current && quality === 'auto') {
         autoResolution.update(frameDuration, innerWidth * devicePixelRatio);
       }
       r.render(
@@ -1656,18 +1572,12 @@ export const App: React.FC = () => {
 
       if (!drewFirstFrame) {
         drewFirstFrame = true;
-        if (modelsLoaded) {
-          setLoadProgress(100);
-          setLoading(false);
-        }
+        setLoading(false);
       }
     };
 
     rafId = requestAnimationFrame(frame);
     return () => {
-      cancelled = true;
-      if (bootFrame) cancelAnimationFrame(bootFrame);
-      clearSafetyTimer();
       canvas.removeEventListener('webglcontextlost', onContextLost);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
       cancelAnimationFrame(rafId);
@@ -1687,7 +1597,7 @@ export const App: React.FC = () => {
       {scene === 'hangar' && <div ref={alpine} className="alpine" aria-hidden="true"/>}
       <canvas id="scene" ref={sceneRef} aria-label="Flight world" />
       <canvas id="overlay" ref={overlayRef} aria-hidden="true" />
-      <GameLoading ready={!loading} status={loadStatus} progress={loadProgress} />
+      <GameLoading ready={!loading} status={loadStatus} />
 
       {scene === 'hangar' && (
         <Hangar
@@ -1943,8 +1853,8 @@ export const App: React.FC = () => {
               {hud.flameout ? 'ENGINE FLAMEOUT' : 'BINGO FUEL'}
               <span>
                 {hud.flameout
-                  ? 'NO THRUST · GLIDE TO THE NEAREST REFUEL STATION'
-                  : 'FUEL BELOW 20% · FLY THROUGH THE NEAREST REFUEL STATION'}
+                  ? 'NO THRUST · GLIDE TO THE CENTRAL DEPOT TO REFUEL'
+                  : 'FUEL BELOW 20% · FLY THROUGH THE CENTRAL DEPOT'}
               </span>
             </div>
           )}

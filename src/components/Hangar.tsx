@@ -233,7 +233,6 @@ export function Hangar({
             {hasBots && (
               <label className="bot-choice" title="Auto follows the mission or wave. Team Battle and Superpowers default to Medium.">
                 <span>Bots</span>
-                <b>{botDifficulty === 'auto' ? 'Auto' : DIFFICULTY_LABELS[botDifficulty]}</b>
                 <select aria-label="Bot difficulty" value={botDifficulty}
                   onChange={e => configure({botDifficulty: e.target.value as GameSettings['botDifficulty']})}>
                   <option value="auto">Auto</option>
