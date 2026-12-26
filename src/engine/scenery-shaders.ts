@@ -144,12 +144,15 @@ vec3 evalSky(vec3 ray, float clockVal, float nightVal, int a) {
 }
 void evalFog(vec3 ray, float dist, float clockVal, float nightVal, int a, out vec3 skyOut, out float fogOut) {
   vec3 sky = evalSky(ray, clockVal, nightVal, a);
-  float fogRate = a == 3 ? .00068 : .000215;
-  vec3 haze = mix(vec3(.455, .625, .82), sky, .31);
-  if (a == 1) haze = vec3(.68, .476, .441);
-  if (a >= 2) haze = sky;
-  skyOut = mix(haze, sky, smoothstep(1700., 3650., dist));
-  fogOut = max(1. - exp(-dist * fogRate), smoothstep(a == 3 ? 1600. : 2400., 3850., dist));
+  float fogRate = a == 3 ? .00034 : .000082;
+  vec3 haze = mix(vec3(.32, .50, .74), sky, .42);
+  if (a == 1) haze = mix(vec3(.68, .32, .24), sky, .38);
+  if (a == 3) haze = mix(vec3(.14, .19, .24), sky, .48);
+  if (a == 2 || a == 4 || nightVal > .5) haze = mix(vec3(.024, .056, .115), sky, .58);
+  skyOut = mix(haze, sky, smoothstep(1850., 3850., dist));
+  float distFog = (1. - exp(-dist * fogRate)) * smoothstep(260., 1250., dist);
+  float farFade = smoothstep(a == 3 ? 1900. : 2900., 4150., dist);
+  fogOut = clamp(max(distFog, farFade), 0., 1.);
 }
 // Cook-Torrance GGX PBR direct BRDF + hemisphere sky/ground IBL.
 float D_GGX(float ndh, float r) {
@@ -168,7 +171,7 @@ vec3 F_Schlick(float cosT, vec3 f0) {
 }
 vec3 pbrLighting(
   vec3 albedoLin, float metallic, float roughness,
-  vec3 N, vec3 V, vec3 L, float shadow, int a, float nightVal
+  vec3 N, vec3 V, vec3 L, float shadow, int a, float nightVal, float clockVal
 ) {
   roughness = clamp(roughness, .045, .98);
   vec3 H = safeNorm(V + L, N);
@@ -199,7 +202,7 @@ vec3 pbrLighting(
   else if (a == 3) { skyAmb = vec3(.18, .22, .27); groundAmb = vec3(.09, .10, .12); }
   float hemi = N.y * .5 + .5;
   vec3 irr = mix(groundAmb, skyAmb, hemi);
-  vec3 envRefl = evalSky(reflect(-V, N), 0., nightVal, a);
+  vec3 envRefl = evalSky(reflect(-V, N), clockVal, nightVal, a);
   envRefl = srgbToLin(envRefl);
   vec3 fAmb = F_Schlick(ndv, f0) * (1. - roughness * .68);
   vec3 ambient = kD * albedoLin * irr * 1.18 + envRefl * fAmb * mix(.45, 1., hemi);
@@ -295,9 +298,6 @@ void main() {
   // Compute ALL screen-space derivatives unconditionally before any discard/branch!
   vec3 dwx = dFdx(world);
   vec3 dwy = dFdy(world);
-  vec2 duvx = dFdx(vUv);
-  vec2 duvy = dFdy(vUv);
-  float uvFootprint = max(length(duvx), length(duvy));
 
   vec3 toFrag = world - eye;
   float dist = length(toFrag);
@@ -388,7 +388,7 @@ void main() {
   }
 
   float shadow = mix(.18, 1., siteLight(world));
-  vec3 lit = pbrLighting(albedoLin, metallic, roughness, N, V, sunDir, shadow, atmo, night);
+  vec3 lit = pbrLighting(albedoLin, metallic, roughness, N, V, sunDir, shadow, atmo, night, clock);
 
   // Subsurface scattering: warm backlit emerald/golden translucency through pine needles.
   if (vKind > .5) {
@@ -719,7 +719,7 @@ void main() {
   }
 
   float shadow = mix(.18, 1., siteLight(world));
-  vec3 lit = pbrLighting(baseLin, metallic, roughness, N, V, sunDir, shadow, atmo, night);
+  vec3 lit = pbrLighting(baseLin, metallic, roughness, N, V, sunDir, shadow, atmo, night, clock);
 
   // Subsurface scattering on snow caps & sunlit frost edges.
   if (finish == 11) {

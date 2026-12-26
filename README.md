@@ -174,4 +174,4 @@ To keep `legends-of-jets.pages.dev`, open the Pages project’s **Settings → B
 
 ## Local assets
 
-The alpine backdrop and flight-mode art are original images bundled under `src/art`. The five aircraft thumbnails are renders of the game meshes. Archivo is bundled under the SIL Open Font License in `public/Archivo-LICENSE.txt`. Standalone builds embed the assets so solo flight works offline. Crew requires its Worker backend.
+The alpine backdrop and flight-mode art are original images bundled under `src/art`. The five aircraft thumbnails (`src/art/jet-0.png`–`jet-4.png`) are renders of the game's five aircraft meshes. Archivo is bundled under the SIL Open Font License in `public/Archivo-LICENSE.txt`. Standalone builds embed the procedural fallback airframes so solo flight works offline. Crew requires its Worker backend.

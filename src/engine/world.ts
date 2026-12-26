@@ -168,6 +168,23 @@ export const WINGTIP_OFFSETS: readonly WingtipOffset[] = AIRCRAFT_WING_GEOMETRY.
   };
 });
 
+// Active wingtip overrides populated when LOJ1 external aircraft meshes finish loading
+const activeModelWingtips: Array<WingtipOffset | null> = planes.map(() => null);
+
+export function setModelWingtipOffset(type: number, localTip: WingtipOffset | null): void {
+  if (type < 0 || type >= activeModelWingtips.length) return;
+  if (!localTip) {
+    activeModelWingtips[type] = null;
+    return;
+  }
+  const s = (planes[type] ?? planes[0]).size;
+  activeModelWingtips[type] = {
+    x: localTip.x * s,
+    y: localTip.y * s,
+    z: localTip.z * s,
+  };
+}
+
 export function aircraftBasis(
   yaw: number,
   pitch = 0,
@@ -194,7 +211,7 @@ export function wingtipPositions(
   pitch = 0,
   roll = 0
 ): { left: Vec3; right: Vec3 } {
-  const tip = WINGTIP_OFFSETS[type] ?? WINGTIP_OFFSETS[0];
+  const tip = activeModelWingtips[type] ?? WINGTIP_OFFSETS[type] ?? WINGTIP_OFFSETS[0];
   const { front, rolledRight, rolledUp } = aircraftBasis(yaw, pitch, roll);
   const center = add(pos, add(scale(rolledUp, tip.y), scale(front, tip.z)));
   const wingOffset = scale(rolledRight, tip.x);

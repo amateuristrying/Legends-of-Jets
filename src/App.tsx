@@ -233,6 +233,7 @@ export const App: React.FC = () => {
   const [modal, setModal] = useState<ModalId>(() => showInitialFullscreenGuide() ? 'fullscreen' : null);
   const [loading, setLoading] = useState(true);
   const [loadStatus, setLoadStatus] = useState('Preparing terrain and aircraft…');
+  const [loadProgress, setLoadProgress] = useState(0);
   const [toastMsg, setToastMsg] = useState<string>('');
   const [mapVisible, setMapVisible] = useState(true);
   const [viewIndex, setViewIndex] = useState(0);
@@ -801,15 +802,61 @@ export const App: React.FC = () => {
     const ctx = overlay.getContext('2d')!;
 
     const preview = { angle: 0, time: 0, plane:settingsRef.current.plane, transition:0 };
-    try {
-      if (!rendererRef.current) {
-        const renderer = new Renderer(canvas);
-        rendererRef.current = renderer;
+    let cancelled = false;
+    let modelsLoaded = false;
+    let safetyTimer: number | undefined;
+    const clearSafetyTimer = () => {
+      if (safetyTimer !== undefined) {
+        window.clearTimeout(safetyTimer);
+        safetyTimer = undefined;
       }
-    } catch (error) {
-      console.error(error);
-      setLoadStatus('WebGL2 could not start. Enable hardware acceleration in your browser.');
-      return;
+    };
+    const armSafetyTimer = () => {
+      clearSafetyTimer();
+      safetyTimer = window.setTimeout(() => {
+        safetyTimer = undefined;
+        if (cancelled) return;
+        modelsLoaded = true;
+        setLoadProgress(100);
+        setLoading(false);
+      }, 8000);
+    };
+    const onProgress = (pct: number, status: string) => {
+      if (cancelled) return;
+      setLoadProgress((prev) => (pct > prev ? pct : prev));
+      setLoadStatus(status);
+    };
+    const attachRenderer = (renderer: Renderer) => {
+      rendererRef.current = renderer;
+      armSafetyTimer();
+      renderer.modelsReady.finally(() => {
+        if (cancelled || rendererRef.current !== renderer) return;
+        clearSafetyTimer();
+        modelsLoaded = true;
+        setLoadProgress(100);
+        if (drewFirstFrame) setLoading(false);
+      });
+    };
+    const initRenderer = () => {
+      if (cancelled || rendererRef.current) return;
+      try {
+        attachRenderer(new Renderer(canvas, onProgress));
+      } catch (error) {
+        console.error(error);
+        if (!cancelled) setLoadStatus('WebGL2 could not start. Enable hardware acceleration in your browser.');
+      }
+    };
+    let bootFrame = 0;
+    if (!rendererRef.current) {
+      // Yield one frame so the loading UI visibly paints initial progress before synchronous GL shader compile.
+      onProgress(6, 'Starting WebGL2 engine…');
+      bootFrame = requestAnimationFrame(() => {
+        bootFrame = 0;
+        initRenderer();
+      });
+    } else {
+      modelsLoaded = true;
+      setLoadProgress(100);
     }
 
     let rafId = 0;
@@ -826,18 +873,24 @@ export const App: React.FC = () => {
     // WebGL resources become invalid when a mobile OS reclaims the graphics context.
     const onContextLost = (event: Event) => {
       event.preventDefault();
+      clearSafetyTimer();
+      rendererRef.current?.dispose();
       rendererRef.current = null;
       drewFirstFrame = false;
+      modelsLoaded = false;
       savePhoto.current = false;
       if (sceneStateRef.current === 'flight' && !modalRef.current && missionRef.current?.mode !== 'crew') {
         setModal('pause');
       }
+      setLoadProgress(0);
       setLoadStatus('Waiting for graphics to reconnect…');
       setLoading(true);
     };
     const onContextRestored = () => {
+      if (cancelled) return;
       try {
-        rendererRef.current = new Renderer(canvas);
+        modelsLoaded = false;
+        attachRenderer(new Renderer(canvas, onProgress));
         lastTime = undefined;
         accumulator = 0;
         crewAccumulator = 0;
@@ -1494,7 +1547,7 @@ export const App: React.FC = () => {
         if (alpine.current.style.getPropertyValue('--dusk') !== dusk) alpine.current.style.setProperty('--dusk', dusk);
       }
       const quality = settingsRef.current.quality;
-      if (!inHangar && !modalRef.current && quality === 'auto') {
+      if (!inHangar && !modalRef.current && quality === 'auto' && simTimeRef.current > 1.5) {
         autoResolution.update(frameDuration, innerWidth * devicePixelRatio);
       }
       r.render(
@@ -1603,12 +1656,18 @@ export const App: React.FC = () => {
 
       if (!drewFirstFrame) {
         drewFirstFrame = true;
-        setLoading(false);
+        if (modelsLoaded) {
+          setLoadProgress(100);
+          setLoading(false);
+        }
       }
     };
 
     rafId = requestAnimationFrame(frame);
     return () => {
+      cancelled = true;
+      if (bootFrame) cancelAnimationFrame(bootFrame);
+      clearSafetyTimer();
       canvas.removeEventListener('webglcontextlost', onContextLost);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
       cancelAnimationFrame(rafId);
@@ -1628,7 +1687,7 @@ export const App: React.FC = () => {
       {scene === 'hangar' && <div ref={alpine} className="alpine" aria-hidden="true"/>}
       <canvas id="scene" ref={sceneRef} aria-label="Flight world" />
       <canvas id="overlay" ref={overlayRef} aria-hidden="true" />
-      <GameLoading ready={!loading} status={loadStatus} />
+      <GameLoading ready={!loading} status={loadStatus} progress={loadProgress} />
 
       {scene === 'hangar' && (
         <Hangar

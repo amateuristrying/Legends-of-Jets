@@ -1266,7 +1266,7 @@ layout(location=2) in float finish;
 out vec3 normal, local, viewDir, worldPos;
 flat out float material;
 uniform vec3 eye,right,up,front,origin,axisX,axisY,axisZ;
-uniform float aspect,fov,boost,clock;
+uniform float aspect,fov,boost,clock,isModel,nozzleZ;
 uniform vec2 offset;
 uniform int jetType;
 void main(){
@@ -1274,8 +1274,8 @@ void main(){
   local=a;
   vec3 p=a;
   if(finish>10.5 && finish<11.5){
-    // Smooth supersonic plume stretch + subtle high-frequency Mach flicker
-    float anchor=jetType==3?-10.65:-11.35;
+    // Smooth supersonic plume stretch + subtle high-frequency Mach flicker anchored to real nozzle exit
+    float anchor=isModel>.5?nozzleZ:(jetType==3?-10.65:-11.35);
     float back=max(0.,anchor-p.z);
     float stretch=mix(.18,1.58,clamp(boost,0.,1.5));
     float flicker=1.+.075*sin(clock*42.+back*3.2)+.045*cos(clock*67.-back*5.1);

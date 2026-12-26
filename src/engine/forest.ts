@@ -32,7 +32,7 @@ function cross3(
  * Combines a curved 5-sided tapered trunk, angled forked primary wooden branches,
  * layered V-cambered drooping serrated pine-bough foliage cards, and crossed crown spire cards.
  */
-export function pineMesh(): { vertices: Float32Array; indices: Uint32Array } {
+export function pineMesh(): { vertices: Float32Array; indices: Uint16Array } {
   const vertices: number[] = [];
   const indices: number[] = [];
 
@@ -312,7 +312,7 @@ export function pineMesh(): { vertices: Float32Array; indices: Uint32Array } {
   }
 
   // Total: 35 (trunk) + 68 (17 V-boughs) + 20 (10 wood ribs) + 10 (5 lower forks) + 6 (crown star) = 139 tris.
-  return { vertices: new Float32Array(vertices), indices: new Uint32Array(indices) };
+  return { vertices: new Float32Array(vertices), indices: new Uint16Array(indices) };
 }
 
 export interface ElevationView {
@@ -328,10 +328,14 @@ function seed(x: number, z: number) {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
+export const FOREST_REACH_LOW = 960;
+export const FOREST_REACH_HIGH = 1440;
+export const FOREST_SPACING = 28;
+
 // Reuse the streamed elevation bytes. No extra noise/heightmap generation, no
 // per-frame allocation and no per-tree draw calls. Coordinates stay world-locked.
 export class PineForest {
-  readonly instances = new Float32Array(46000 * 4);
+  readonly instances = new Float32Array(12000 * 4);
   count = 0;
   private key = '';
   private revision = -1;
@@ -347,7 +351,7 @@ export class PineForest {
     this.revision = elevation.revision;
     this.refreshAfter = now + 500;
     this.key = key;
-    const reach = low ? 1152 : 1728;
+    const reach = low ? FOREST_REACH_LOW : FOREST_REACH_HIGH;
     const stride = Math.round(Math.sqrt(elevation.buffer.length / 2));
     if (stride < 2 || stride * stride * 2 !== elevation.buffer.length) {
       this.count = 0;
@@ -358,8 +362,8 @@ export class PineForest {
     const road = sites[2].find((s) => s.kind === 'bridge')!;
     const maxFloats = this.instances.length;
     let n = 0;
-    for (let i = cx - reach; i <= cx + reach; i += 16) {
-      for (let j = cz - reach; j <= cz + reach; j += 16) {
+    for (let i = cx - reach; i <= cx + reach; i += FOREST_SPACING) {
+      for (let j = cz - reach; j <= cz + reach; j += FOREST_SPACING) {
         if (n + 4 > maxFloats) break;
         if ((i - cx) ** 2 + (j - cz) ** 2 > reach ** 2) continue;
         const h = seed(i, j);
@@ -397,14 +401,14 @@ export class PineForest {
         const ground =
           u + v <= 1 ? y0 * (1 - u - v) + y1 * u + y2 * v : y3 * (u + v - 1) + y1 * (1 - v) + y2 * (1 - u);
         const cluster = seed(i >> 7, j >> 7) / 4294967296;
-        if (((h >> 8) & 255) < cluster * cluster * 150) continue;
-        // Match the terrain shader's 4 m stepped terrace formula exactly so trees never float or sink.
+        if (((h >> 8) & 255) < cluster * cluster * 165) continue;
+        // Match the smooth terrain shader height directly so trees sit cleanly on slopes.
         const elevH = (ground * TERRAIN_HEIGHT) / 255;
-        const terraceY = Math.max(10, Math.floor(elevH * 0.25 + 0.0001) * 4);
+        const groundY = Math.max(10, elevH);
         this.instances[n++] = wx;
-        this.instances[n++] = terraceY;
+        this.instances[n++] = groundY;
         this.instances[n++] = wz;
-        this.instances[n++] = (21 + ((h >>> 16) & 15)) * (1.11 - cluster * 0.32);
+        this.instances[n++] = (24 + ((h >>> 16) & 15)) * (1.10 - cluster * 0.30);
       }
     }
     this.count = n / 4;

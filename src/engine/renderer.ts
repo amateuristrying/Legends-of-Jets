@@ -2,7 +2,7 @@ import { hangarDusk } from './lighting';
 import { patchSize, terrainPatch } from './terrain-mesh';
 import { sites } from '../../shared/regions.js';
 import { buildSite } from './scenery';
-import { PINE_STRIDE_FLOATS, PineForest, pineMesh, type ElevationView } from './forest';
+import { FOREST_REACH_HIGH, FOREST_REACH_LOW, PINE_STRIDE_FLOATS, PineForest, pineMesh, type ElevationView } from './forest';
 import { pineFragment, pineVertex, sceneryFragment, sceneryVertex } from './scenery-shaders';
 import { rescueMesh } from './rescue';
 import { finishFor } from './livery';
@@ -23,6 +23,7 @@ import {
   aircraftBasis,
   clamp,
   consumeTerrainDirty,
+  setModelWingtipOffset,
   cross,
   dot,
   ELEVATION_SPAN,
@@ -134,7 +135,6 @@ out float vScorch, vRawH;
 uniform vec3 eye, right, up, front;
 uniform vec2 elevationOrigin;
 uniform float aspect, fov, landmark, elevationSpan, elevationTexel, clock;
-uniform int map;
 uniform sampler2D elevation;
 
 vec2 groundSampleRaw(vec2 p) {
@@ -322,8 +322,7 @@ vec2 elevationSmooth(vec2 p) {
 
 // Compute realistic slope-aligned mountain surface detail:
 // multi-scale ridged rock + vertical rainwater erosion gullies + strata steps.
-float terrainReliefField(vec2 p, float h, vec3 baseN, float slope, float detail) {
-  float macroWarp = fbm2Fast(p * 0.0042);
+float terrainReliefField(vec2 p, float h, vec3 baseN, float slope, float detail, float macroWarp) {
   float ridge = ridgedFbm2(p * 0.044 + vec2(macroWarp * 0.9, -macroWarp * 0.7));
 
   // Contour-projected domain so gullies/scree chutes run vertically down steep mountain flanks!
@@ -383,24 +382,30 @@ void evalTerrainMaterial(
   float microFade = 1.0 - smoothstep(2.0, 16.0, footprint);
   float tileVar = mix(0.86, 1.14, macroA * 0.6 + macroB * 0.4);
 
-  // Slope-aligned erosion gully + ridged rock + strata analytical micro-normals
-  float hC = terrainReliefField(p.xz, p.y, baseNormal, slope, detail);
-  float eps = clamp(0.35 + footprint * 0.35, 0.35, 2.5);
-  float hX = terrainReliefField(p.xz + vec2(eps, 0.0), p.y, baseNormal, slope, detail);
-  float hZ = terrainReliefField(p.xz + vec2(0.0, eps), p.y, baseNormal, slope, detail);
-  float bumpStrength = (0.55 + 0.72 * smoothstep(0.14, 0.55, slope)) * detail;
-  vec2 dH = vec2(hC - hX, hC - hZ) / eps;
-  outNormal = normalize(baseNormal + vec3(dH.x, 0.0, dH.y) * bumpStrength * 2.15);
+  // Slope-aligned erosion gully + ridged rock + strata analytical micro-normals (skip distant & water reflection pixels!)
+  float hC = 0.0;
+  if (detail > 0.04 && isReflection < 0.5) {
+    hC = terrainReliefField(p.xz, p.y, baseNormal, slope, detail, macroA);
+    float eps = clamp(0.35 + footprint * 0.35, 0.35, 2.5);
+    float hX = terrainReliefField(p.xz + vec2(eps, 0.0), p.y, baseNormal, slope, detail, macroA);
+    float hZ = terrainReliefField(p.xz + vec2(0.0, eps), p.y, baseNormal, slope, detail, macroA);
+    float bumpStrength = (0.55 + 0.72 * smoothstep(0.14, 0.55, slope)) * detail;
+    vec2 dH = vec2(hC - hX, hC - hZ) / eps;
+    outNormal = normalize(baseNormal + vec3(dH.x, 0.0, dH.y) * bumpStrength * 2.15);
+  }
 
   // Recalculate effective slope with sculpted micro-normal for crisp rock/snow/moss splatting
   float detSlope = 1.0 - max(0.0, outNormal.y);
   // Subtle crevice cavity darkening from relief depression
   outCavity = clamp(0.76 + hC * 0.44, 0.62, 1.08);
 
-  // Vertical rain-streak / gully wear mask
-  vec2 hDir = length(baseNormal.xz) > 0.02 ? normalize(baseNormal.xz) : vec2(1.0, 0.0);
-  float streakCoord = dot(p.xz, vec2(-hDir.y, hDir.x)) * 0.052 + macroA * 3.8;
-  float streak = fbm2Fast(vec2(streakCoord, p.y * 0.012));
+  // Vertical rain-streak / gully wear mask (skip extra fbm octave in water reflections)
+  float streak = macroB;
+  if (isReflection < 0.5) {
+    vec2 hDir = length(baseNormal.xz) > 0.02 ? normalize(baseNormal.xz) : vec2(1.0, 0.0);
+    float streakCoord = dot(p.xz, vec2(-hDir.y, hDir.x)) * 0.052 + macroA * 3.8;
+    streak = fbm2Fast(vec2(streakCoord, p.y * 0.012));
+  }
 
   if (map == 0) {
     // Ember Canyon: stratified iron-oxide terracotta / burnt sienna / sandstone + dark basalt ridges + ochre talus dust
@@ -482,9 +487,12 @@ void evalTerrainMaterial(
     vec3 highScree = mix(vec3(0.24, 0.25, 0.24), vec3(0.46, 0.50, 0.52), smoothstep(445.0, 565.0, p.y));
     float highMask = smoothstep(420.0, 535.0, p.y + (macroB - 0.5) * 70.0) * (1.0 - detSlope * 0.55);
 
-    // Damp river pebble / cobble / silt bank transitioning above water level
-    vec2 pebbleW = worley2(p.xz * 0.48 + vec2(macroB * 1.3));
-    float cobble = smoothstep(0.18, 0.82, 1.0 - pebbleW.x);
+    // Damp river pebble / cobble / silt bank transitioning above water level (skip 9-tap worley2 far away / in reflections)
+    float cobble = macroB;
+    if (detail > 0.04 && microFade > 0.04 && isReflection < 0.5) {
+      vec2 pebbleW = worley2(p.xz * 0.48 + vec2(macroB * 1.3));
+      cobble = smoothstep(0.18, 0.82, 1.0 - pebbleW.x);
+    }
     vec3 silt = vec3(0.24, 0.20, 0.145);
     vec3 pebbleCol = mix(vec3(0.16, 0.15, 0.135), vec3(0.36, 0.32, 0.26), macroB);
     vec3 bankCol = mix(silt, pebbleCol, cobble * (0.45 + 0.55 * detail));
@@ -885,19 +893,21 @@ void main() {
     evalTerrainMaterial(p, surfaceNormal, slope, dist, footprint, detail, scorch, isNight, V, sunDir,
                         tNormal, tAlbedo, tRough, tMet, tCavity, tEmission, tSss);
 
-    // Terrain horizon shadow + PCSS directional shadow + subtle drifting cloud gobo
+    // Terrain horizon shadow + PCSS directional shadow + subtle drifting cloud gobo (skip inside planar water reflection)
     float visibility = 1.0;
-    if (landmark < 0.5 && dist < 2650.0) {
-      for (int i = 0; i < 6; i++) {
-        float d = 20.0 * exp2(float(i) * 0.92);
-        float hill = textureLod(elevation, elevUv + d * sunDir.xz / elevationSpan, 0.0).r * ${TERRAIN_HEIGHT}.0;
-        visibility = min(visibility, smoothstep(-0.14, 0.09, (p.y + sunDir.y * d + 4.0 - hill) / d));
+    if (isReflection < 0.5) {
+      if (landmark < 0.5 && dist < 2650.0) {
+        for (int i = 0; i < 6; i++) {
+          float d = 20.0 * exp2(float(i) * 0.92);
+          float hill = textureLod(elevation, elevUv + d * sunDir.xz / elevationSpan, 0.0).r * ${TERRAIN_HEIGHT}.0;
+          visibility = min(visibility, smoothstep(-0.14, 0.09, (p.y + sunDir.y * d + 4.0 - hill) / d));
+        }
+        visibility = mix(visibility, 1.0, smoothstep(1750.0, 2650.0, dist));
       }
-      visibility = mix(visibility, 1.0, smoothstep(1750.0, 2650.0, dist));
+      visibility *= pcssShadow(p, jitter);
+      float cloudGobo = vnoise(p.xz * 0.0017 + vec2(clock * 0.005, clock * 0.001));
+      visibility *= mix(0.74, 1.0, smoothstep(0.18, 0.68, cloudGobo));
     }
-    visibility *= pcssShadow(p, jitter);
-    float cloudGobo = vnoise(p.xz * 0.0017 + vec2(clock * 0.005, clock * 0.001));
-    visibility *= mix(0.74, 1.0, smoothstep(0.18, 0.68, cloudGobo));
 
     vec3 direct = evalPbrLight(tNormal, V, sunDir, tAlbedo, tRough, tMet, sunRadiance * visibility);
     vec3 ambient = evalHemiIbl(tNormal, V, tAlbedo, tRough, tMet, skyIbl, gndIbl) * tCavity;
@@ -1221,33 +1231,78 @@ void main() {
   color = vec4(vec3(accum * radial * intensity), 1.0);
 }`;
 
-// Final ACES Filmic composite: AO * Scene + God Rays + Multi-level Bloom + Vignette -> sRGB
+// Final ACES Filmic composite: AO * Scene + God Rays + Multi-level Bloom + Directional FXAA + Edge-Masked Clarity + Vignette -> sRGB
 const compositeFragment = `#version 300 es
 precision highp float;
 in vec2 uv;
 out vec4 color;
 uniform sampler2D sceneColor, gtaoTex, bloomTight, bloomWide, godRayTex;
+uniform vec2 texelSize;
 uniform float hdr, aoStrength, exposure, bloomStrength;
 uniform vec3 godRayTint;
 ${SHADER_TONEMAP_GLSL}
-void main() {
-  vec3 scene = textureLod(sceneColor, uv, 0.0).rgb;
-  float ao = textureLod(gtaoTex, uv, 0.0).r;
-  vec3 b1 = textureLod(bloomTight, uv, 0.0).rgb;
-  vec3 b2 = textureLod(bloomWide, uv, 0.0).rgb;
-  float rays = textureLod(godRayTex, uv, 0.0).r;
-
-  float lum = dot(scene, vec3(0.2126, 0.7152, 0.0722));
-  // Protect bright emissives & sky from AO darkening
+float luma(vec3 c) {
+  return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+vec3 mapTone(vec3 sc) {
+  return hdr > 0.5 ? linearToSrgb(acesFilm(sc * exposure)) : clamp(sc, 0.0, 1.0);
+}
+vec3 samplePost(vec2 pUv) {
+  vec3 sc = textureLod(sceneColor, pUv, 0.0).rgb;
+  float ao = textureLod(gtaoTex, pUv, 0.0).r;
+  vec3 b1 = textureLod(bloomTight, pUv, 0.0).rgb;
+  vec3 b2 = textureLod(bloomWide, pUv, 0.0).rgb;
+  float rays = textureLod(godRayTex, pUv, 0.0).r;
+  float lum = luma(sc);
   float aoMask = aoStrength * (1.0 - smoothstep(0.75, 2.2, lum));
-  scene *= mix(1.0, ao, aoMask);
+  sc *= mix(1.0, ao, aoMask);
+  vec3 combined = sc + godRayTint * rays + (b1 * 0.56 + b2 * 0.44) * bloomStrength;
+  return mapTone(combined);
+}
+void main() {
+  // Fast directional FXAA using 4 diagonal corners + 2 span taps (smooths wing, ridge & bridge stair-steps)
+  vec3 cM = samplePost(uv);
+  vec3 cNW = mapTone(textureLod(sceneColor, uv + vec2(-0.5,  0.5) * texelSize, 0.0).rgb);
+  vec3 cNE = mapTone(textureLod(sceneColor, uv + vec2( 0.5,  0.5) * texelSize, 0.0).rgb);
+  vec3 cSW = mapTone(textureLod(sceneColor, uv + vec2(-0.5, -0.5) * texelSize, 0.0).rgb);
+  vec3 cSE = mapTone(textureLod(sceneColor, uv + vec2( 0.5, -0.5) * texelSize, 0.0).rgb);
 
-  vec3 combined = scene + godRayTint * rays + (b1 * 0.56 + b2 * 0.44) * bloomStrength;
-  vec3 outCol;
-  if (hdr > 0.5) {
-    outCol = linearToSrgb(acesFilm(combined * exposure));
+  float lM  = luma(cM);
+  float lNW = luma(cNW);
+  float lNE = luma(cNE);
+  float lSW = luma(cSW);
+  float lSE = luma(cSE);
+
+  float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+  float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+  float range = lMax - lMin;
+
+  vec3 outCol = cM;
+  if (range > max(0.035, lMax * 0.08)) {
+    vec2 dir;
+    dir.x = -((lNW + lNE) - (lSW + lSE));
+    dir.y =  ((lNW + lSW) - (lNE + lSE));
+    float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
+    float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+    dir = clamp(dir * rcpDirMin, vec2(-4.0), vec2(4.0)) * texelSize;
+
+    vec3 rgbA = 0.5 * (
+      mapTone(textureLod(sceneColor, uv + dir * (1.0 / 3.0 - 0.5), 0.0).rgb) +
+      mapTone(textureLod(sceneColor, uv + dir * (2.0 / 3.0 - 0.5), 0.0).rgb)
+    );
+    vec3 rgbB = rgbA * 0.5 + 0.25 * (
+      mapTone(textureLod(sceneColor, uv + dir * -0.5, 0.0).rgb) +
+      mapTone(textureLod(sceneColor, uv + dir *  0.5, 0.0).rgb)
+    );
+    float lB = luma(rgbB);
+    vec3 aaCol = (lB < lMin || lB > lMax) ? rgbA : rgbB;
+    outCol = mix(cM, aaCol, smoothstep(0.035, 0.14, range));
   } else {
-    outCol = clamp(combined, 0.0, 1.0);
+    // Gentle Contrast-Adaptive Sharpening on low-edge interior detail (terrain, pines, water) without aliasing silhouettes
+    vec3 avg4 = (cNW + cNE + cSW + cSE) * 0.25;
+    vec3 cMin = min(cM, min(min(cNW, cNE), min(cSW, cSE)));
+    vec3 cMax = max(cM, max(max(cNW, cNE), max(cSW, cSE)));
+    outCol = clamp(cM + (cM - avg4) * 0.28, cMin, cMax);
   }
 
   // Subtle edge vignette for filmic framing
@@ -1452,15 +1507,22 @@ function visibleBounds(
   );
 }
 
-function effectCategory(kind: string): { fxKind: number; additive: boolean } {
-  if (kind === 'smoke') return { fxKind: 1, additive: false };
-  if (kind === 'fire') return { fxKind: 2, additive: true };
+const FX_DEFAULT = { fxKind: 0, additive: false } as const;
+const FX_SMOKE = { fxKind: 1, additive: false } as const;
+const FX_FIRE = { fxKind: 2, additive: true } as const;
+const FX_GLOW = { fxKind: 3, additive: true } as const;
+const FX_DEBRIS = { fxKind: 4, additive: false } as const;
+const FX_BEACON = { fxKind: 5, additive: true } as const;
+
+function effectCategory(kind: string): { readonly fxKind: number; readonly additive: boolean } {
+  if (kind === 'smoke') return FX_SMOKE;
+  if (kind === 'fire') return FX_FIRE;
   if (kind === 'tracer' || kind === 'enemyTracer' || kind === 'missile' || kind === 'enemyMissile' || kind === 'rocket' || kind === 'flare' || kind === 'spark') {
-    return { fxKind: 3, additive: true };
+    return FX_GLOW;
   }
-  if (kind === 'debris') return { fxKind: 4, additive: false };
-  if (kind === 'beacon') return { fxKind: 5, additive: true };
-  return { fxKind: 0, additive: false };
+  if (kind === 'debris') return FX_DEBRIS;
+  if (kind === 'beacon') return FX_BEACON;
+  return FX_DEFAULT;
 }
 
 interface UniformMeta {
@@ -1541,6 +1603,8 @@ export class Renderer {
   private instancesCapacity = 0;
   origins: Float32Array;
   models: BufferHandle[];
+  private proceduralModels: BufferHandle[];
+  modelsReady: Promise<void> = Promise.resolve();
 
   private shadowFrame: WebGLFramebuffer;
   private shadowMap: WebGLTexture;
@@ -1592,9 +1656,12 @@ export class Renderer {
   private ownedFbos: WebGLFramebuffer[] = [];
   private ownedSamplers: WebGLSampler[] = [];
   private disposed = false;
+  private patchList: Array<[number, number, number]> = [];
+  private transparentList: RenderObject[] = [];
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, onProgress?: (pct: number, status: string) => void) {
     this.canvas = canvas;
+    onProgress?.(4, 'Starting WebGL2 engine…');
     const gl = canvas.getContext('webgl2', {
       antialias: true,
       alpha: true,
@@ -1738,7 +1805,7 @@ void main() {}`;
       return mesh;
     });
 
-    this.models = planes.map((_, index) => {
+    this.proceduralModels = planes.map((_, index) => {
       const data = airframe(index);
       const plumeStart = airframePlumeStart(index);
       const vao = this.trackVao();
@@ -1753,8 +1820,10 @@ void main() {}`;
       gl.bindVertexArray(null);
       return { vao, count: data.length / 7, plumeStart };
     });
+    this.models = [...this.proceduralModels];
 
-    this.loadJetModels();
+    onProgress?.(15, 'Loading aircraft models…');
+    this.modelsReady = this.loadJetModels(onProgress);
 
     this.structures = new Map([
       ['radar', this.buffer(buildStructurePoints('radar'))],
@@ -2000,9 +2069,11 @@ void main() {}`;
     const ew = Math.max(1, Math.floor(width * 0.125));
     const eh = Math.max(1, Math.floor(height * 0.125));
 
+    // Half-res reflection keeps water sharp now that reflection shading skips heavy detail taps;
+    // quarter-res GTAO cuts fill-rate by 4x with smooth bilaterally-blurred AO.
     this.reflRt = this.createTarget(hw, hh, this.isHdr, true);
-    this.gtaoRt = this.createTarget(hw, hh, false, false);
-    this.gtaoBlurRt = this.createTarget(hw, hh, false, false);
+    this.gtaoRt = this.createTarget(qw, qh, false, false);
+    this.gtaoBlurRt = this.createTarget(qw, qh, false, false);
     this.bloomARt = this.createTarget(qw, qh, this.isHdr, false);
     this.bloomATmpRt = this.createTarget(qw, qh, this.isHdr, false);
     this.bloomBRt = this.createTarget(ew, eh, this.isHdr, false);
@@ -2344,7 +2415,7 @@ void main() {}`;
       this.uniform(pProg, 'shadowPass', Number(depth));
       this.uniform(pProg, 'pine', 1);
       this.uniform(pProg, 'lightDir', lightDir);
-      this.uniform(pProg, 'reach', this.canvas.width <= 900 ? 1152 : 1728);
+      this.uniform(pProg, 'reach', this.canvas.width <= 900 ? FOREST_REACH_LOW : FOREST_REACH_HIGH);
       if (!depth) this.bindShadowForProgram(pProg);
       gl.bindVertexArray(this.pines.vao);
       gl.drawElementsInstanced(gl.TRIANGLES, this.pines.count, gl.UNSIGNED_SHORT, 0, this.pines.forest.count);
@@ -2472,7 +2543,8 @@ void main() {}`;
     const centerX = Math.floor(camera.eye[0] / patchSize);
     const centerZ = Math.floor(camera.eye[2] / patchSize);
     const reach = Math.ceil(mapRadius / patchSize);
-    const patches: Array<[number, number, number]> = [];
+    const patches = this.patchList;
+    patches.length = 0;
     for (let z = centerZ - reach; z <= centerZ + reach; z++) {
       for (let x = centerX - reach; x <= centerX + reach; x++) {
         const cornerX = x * patchSize;
@@ -2594,7 +2666,7 @@ void main() {}`;
     gl.disable(gl.CULL_FACE);
     gl.bindVertexArray(this.skyVao);
 
-    // 1. GTAO half-res + separable depth-aware bilateral blur
+    // 1. GTAO quarter-res + separable depth-aware bilateral blur
     if (this.gtaoRt?.valid && this.gtaoBlurRt?.valid && scene.depthTex) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.gtaoRt.fbo);
       gl.viewport(0, 0, this.gtaoRt.width, this.gtaoRt.height);
@@ -2718,6 +2790,7 @@ void main() {}`;
     this.uniform(this.compositeProgram, 'godRayTex', 4);
 
     this.uniform(this.compositeProgram, 'hdr', this.isHdr ? 1.0 : 0.0);
+    this.uniform(this.compositeProgram, 'texelSize', [1 / scene.width, 1 / scene.height]);
     this.uniform(this.compositeProgram, 'aoStrength', this.gtaoRt?.valid ? (isNight ? 0.52 : 0.65) : 0.0);
     this.uniform(this.compositeProgram, 'exposure', atmo === 1 ? 1.06 : isNight ? 1.18 : 1.02);
     this.uniform(this.compositeProgram, 'bloomStrength', this.bloomARt?.valid ? (isNight ? 0.56 : 0.36) : 0.0);
@@ -2743,7 +2816,7 @@ void main() {}`;
     const viewW = this.canvas.clientWidth || innerWidth;
     const viewH = this.canvas.clientHeight || innerHeight;
     const pixelScale = state.showroom
-      ? Math.min(devicePixelRatio, 2400 / viewW, 1800 / viewH)
+      ? Math.min(devicePixelRatio, 1920 / viewW, 1280 / viewH)
       : Math.min(devicePixelRatio, target / viewW, (target * 0.85) / viewH);
     const width = Math.max(1, Math.round(viewW * pixelScale));
     const height = Math.max(1, Math.round(viewH * pixelScale));
@@ -2807,7 +2880,8 @@ void main() {}`;
 
     // Structures (with proper alpha blending for ring/rearm/pilot/parachute!)
     this.setup(this.points, camera, state, time);
-    const transparentStructures: RenderObject[] = [];
+    const transparentStructures = this.transparentList;
+    transparentStructures.length = 0;
     for (const object of objects) {
       if (!object.kind || !this.structures.has(object.kind)) continue;
       if (
@@ -2916,41 +2990,91 @@ void main() {}`;
     }
   }
 
-  private loadJetModels(): void {
-    if (typeof fetch !== 'function') return;
-    for (const meta of JET_MODEL_METAS) {
-      fetch(meta.url)
-        .then((res) => {
-          if (!res.ok) throw new Error(`Model fetch failed (${meta.id}): ${res.status}`);
-          return res.arrayBuffer();
-        })
-        .then((buf) => {
-          if (this.disposed) return;
-          const parsed = parseLojModel(buf);
-          const gl = this.gl;
-          if (this.disposed || gl.isContextLost()) return;
-          const vao = this.trackVao();
-          const vbo = this.trackBuffer();
-          gl.bindVertexArray(vao);
-          gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-          gl.bufferData(gl.ARRAY_BUFFER, parsed.data, gl.STATIC_DRAW);
-          for (const [slot, width, offset] of [[0, 3, 0], [1, 3, 12], [2, 1, 24]]) {
-            gl.enableVertexAttribArray(slot);
-            gl.vertexAttribPointer(slot, width, gl.FLOAT, false, 28, offset);
-          }
-          gl.bindVertexArray(null);
-          this.models[meta.id] = {
-            vao,
-            count: parsed.data.length / 7,
-            plumeStart: parsed.plumeStart,
-            isModel: true,
-            doubleSided: parsed.doubleSided,
-          };
-        })
-        .catch(() => {
-          // Keep procedural fallback airframe if model file is unavailable (e.g. offline single-file build).
-        });
+  private loadJetModels(onProgress?: (pct: number, status: string) => void): Promise<void> {
+    if (typeof fetch !== 'function') {
+      onProgress?.(95, 'Preparing first frame…');
+      return Promise.resolve();
     }
+    const loadedBytes = JET_MODEL_METAS.map(() => 0);
+    const totalBytes = JET_MODEL_METAS.map((m) => m.bytes);
+    let doneCount = 0;
+
+    const emit = () => {
+      const got = loadedBytes.reduce((a, b) => a + b, 0);
+      const sum = Math.max(1, totalBytes.reduce((a, b) => a + b, 0));
+      const frac = Math.min(1, got / sum);
+      const pct = Math.min(95, Math.round(15 + frac * 80));
+      onProgress?.(pct, doneCount < JET_MODEL_METAS.length ? `Loading aircraft (${doneCount}/${JET_MODEL_METAS.length})…` : 'Preparing first frame…');
+    };
+
+    const tasks = JET_MODEL_METAS.map(async (meta, idx) => {
+      try {
+        const res = await fetch(meta.url);
+        if (!res.ok) throw new Error(`Model fetch failed (${meta.id}): ${res.status}`);
+        const contentLen = Number(res.headers.get('content-length') || 0);
+        if (contentLen > 0) totalBytes[idx] = contentLen;
+
+        let buf: ArrayBuffer;
+        if (res.body && typeof res.body.getReader === 'function') {
+          const reader = res.body.getReader();
+          const chunks: Uint8Array[] = [];
+          let received = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              chunks.push(value);
+              received += value.byteLength;
+              loadedBytes[idx] = received;
+              emit();
+            }
+          }
+          const merged = new Uint8Array(received);
+          let off = 0;
+          for (const ch of chunks) {
+            merged.set(ch, off);
+            off += ch.byteLength;
+          }
+          buf = merged.buffer;
+        } else {
+          buf = await res.arrayBuffer();
+          loadedBytes[idx] = buf.byteLength;
+        }
+
+        if (this.disposed) return;
+        const parsed = parseLojModel(buf);
+        const gl = this.gl;
+        if (this.disposed || gl.isContextLost()) return;
+        const vao = this.trackVao();
+        const vbo = this.trackBuffer();
+        gl.bindVertexArray(vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+        gl.bufferData(gl.ARRAY_BUFFER, parsed.data, gl.STATIC_DRAW);
+        for (const [slot, width, offset] of [[0, 3, 0], [1, 3, 12], [2, 1, 24]]) {
+          gl.enableVertexAttribArray(slot);
+          gl.vertexAttribPointer(slot, width, gl.FLOAT, false, 28, offset);
+        }
+        gl.bindVertexArray(null);
+        this.models[meta.id] = {
+          vao,
+          count: parsed.data.length / 7,
+          plumeStart: parsed.plumeStart,
+          isModel: true,
+          doubleSided: parsed.doubleSided,
+        };
+        setModelWingtipOffset(meta.id, meta.tipOffset);
+      } catch {
+        setModelWingtipOffset(meta.id, null);
+        loadedBytes[idx] = totalBytes[idx];
+      } finally {
+        doneCount++;
+        emit();
+      }
+    });
+
+    return Promise.all(tasks).then(() => {
+      onProgress?.(96, 'Warming up scene…');
+    });
   }
 
   private drawJets(camera: CameraState, state: RenderState, time: number, objects: RenderObject[]) {
@@ -2989,7 +3113,14 @@ void main() {}`;
       this.uniform(jet, 'opacity', obj.opacity ?? 1);
       this.uniform(jet, 'cloaked', Number(Boolean(obj.cloaked)));
 
-      const model = this.models[spec.id];
+      const distToCam = Math.hypot(
+        obj.pos[0] - camera.eye[0],
+        obj.pos[1] - camera.eye[1],
+        obj.pos[2] - camera.eye[2]
+      );
+      // Use lightweight procedural airframe for distant horizon bots (> 780m) to save GPU vertex throughput
+      const useLod = !studio && distToCam > 780;
+      const model = useLod ? this.proceduralModels[spec.id] : this.models[spec.id];
       const meta = JET_MODEL_METAS[spec.id];
       const plumeStart = model.plumeStart ?? model.count;
       const plumeCount = model.count - plumeStart;
@@ -3054,21 +3185,18 @@ void main() {}`;
       object.kind === 'parachute';
     const pointSize = object.size ?? (structure ? 3.4 : 3);
     const fxCat = effect && object.kind ? effectCategory(object.kind) : { fxKind: 0, additive: false };
-    const values: Record<string, number | Vec3> = {
-      origin: object.pos,
-      axisX: scale(rolledRight, modelScale),
-      axisY: scale(rolledUp, modelScale),
-      axisZ: scale(front, modelScale),
-      size: pointSize,
-      emissive: 1,
-      softness: effect && (object.kind === 'smoke' || object.kind === 'debris') ? 1 : effect ? 2 : 0,
-      fxKind: fxCat.fxKind,
-      tintStrength: Number(Boolean(object.tint)),
-      tint: object.tint ?? [0, 0, 0],
-      gate: Number(triangles),
-      opacity: object.opacity ?? (triangles && pointSize < 3 ? 0.87 : 1),
-    };
-    for (const [name, value] of Object.entries(values)) this.uniform(this.points, name, value);
+    this.uniform(this.points, 'origin', object.pos);
+    this.uniform(this.points, 'axisX', scale(rolledRight, modelScale));
+    this.uniform(this.points, 'axisY', scale(rolledUp, modelScale));
+    this.uniform(this.points, 'axisZ', scale(front, modelScale));
+    this.uniform(this.points, 'size', pointSize);
+    this.uniform(this.points, 'emissive', 1);
+    this.uniform(this.points, 'softness', effect && (object.kind === 'smoke' || object.kind === 'debris') ? 1 : effect ? 2 : 0);
+    this.uniform(this.points, 'fxKind', fxCat.fxKind);
+    this.uniform(this.points, 'tintStrength', Number(Boolean(object.tint)));
+    this.uniform(this.points, 'tint', object.tint ?? [0, 0, 0]);
+    this.uniform(this.points, 'gate', Number(triangles));
+    this.uniform(this.points, 'opacity', object.opacity ?? (triangles && pointSize < 3 ? 0.87 : 1));
     gl.bindVertexArray(model.vao);
     gl.drawArrays(triangles ? gl.TRIANGLES : gl.POINTS, 0, model.count);
   }
