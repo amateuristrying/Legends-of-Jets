@@ -94,13 +94,13 @@ function sampleControls(controls: FuselageControl[], count: number): FuselageCon
         s.z = z;
       } else {
         let v = catmullRom(p0[k], p1[k], p2[k], p3[k], t);
-        // Guard against overshoot on positive shape parameters
+        // Guard against overshoot on positive shape parameters without flat-clamping curves
         const minLo = Math.min(p1[k], p2[k]);
         const maxHi = Math.max(p1[k], p2[k]);
-        const margin = (maxHi - minLo) * 0.16;
+        const margin = (maxHi - minLo) * 0.24;
         v = Math.max(minLo - margin, Math.min(maxHi + margin, v));
         if (k === 'halfW' || k === 'topH' || k === 'botH') v = Math.max(0.015, v);
-        if (k === 'nTop' || k === 'nBot') v = Math.max(1.25, Math.min(5.0, v));
+        if (k === 'nTop' || k === 'nBot') v = Math.max(1.35, Math.min(3.2, v));
         if (k === 'dorsalH' || k === 'humpH' || k === 'chine' || k === 'canopySill' || k === 'waistFlare' || k === 'bellyFlat') {
           v = Math.max(0, v);
         }
@@ -133,18 +133,18 @@ function evalFuselagePoint(s: FuselageControl, theta: number): Vec3 {
   let u = Math.sign(c) * Math.pow(Math.max(1e-7, Math.abs(c)), p);
   let v = Math.sign(sn) * Math.pow(Math.max(1e-7, Math.abs(sn)), p);
 
-  // Subtle flat lifting belly
+  // Subtle flat lifting belly (smooth cosine blend prevents sharp lower corner crease)
   if (sn < 0 && s.bellyFlat > 0) {
-    v = lerp(v, -Math.pow(Math.abs(sn), 0.45), s.bellyFlat * smoothstep(0, 0.7, -sn));
+    v = lerp(v, -Math.pow(Math.max(1e-7, Math.abs(sn)), 0.56), s.bellyFlat * 0.72 * smoothstep(0.05, 0.78, -sn));
   }
 
   let x = u * s.halfW;
   let y = s.centerY + v * (sn >= 0 ? s.topH : s.botH);
 
-  // Lateral stealth / supersonic chine flare
+  // Smooth lateral stealth / supersonic chine flare (sculpted fillet, never a pinched knife ridge)
   if (s.chine > 0) {
-    const sideMask = Math.pow(Math.abs(c), 4.5);
-    const chineHeightWeight = Math.exp(-Math.pow((v - s.chineY) * 2.8, 2));
+    const sideMask = Math.pow(Math.abs(c), 3.4);
+    const chineHeightWeight = Math.exp(-Math.pow((v - s.chineY) * 2.2, 2));
     x += Math.sign(c) * s.chine * 0.42 * sideMask * chineHeightWeight;
     y += s.chine * s.chineY * 0.25 * sideMask;
   }
@@ -380,10 +380,10 @@ function getSpec(type: number): AirframeSpec {
         hasPitot: true,
         controls: [
           // Tapered central tail boom ("stinger") flanking twin engine humps
-          { z: -10.45, halfW: 2.85, topH: 0.62, botH: 0.66, centerY: -0.16, nTop: 2.5, nBot: 2.5, chine: 0.25, chineY: 0.08, dorsalH: 0.22, dorsalW: 0.2, humpX: 0.68, humpH: 0.42, humpW: 0.3, bellyFlat: 0.38, canopySill: 0, waistFlare: 0.0, waistY: -0.08 },
-          { z: -8.6, halfW: 3.05, topH: 0.74, botH: 0.74, centerY: -0.12, nTop: 2.6, nBot: 2.5, chine: 0.32, chineY: 0.1, dorsalH: 0.36, dorsalW: 0.24, humpX: 0.66, humpH: 0.48, humpW: 0.32, bellyFlat: 0.44, canopySill: 0, waistFlare: 0.12, waistY: -0.08 },
-          { z: -5.2, halfW: 3.25, topH: 0.92, botH: 0.84, centerY: -0.06, nTop: 2.55, nBot: 2.45, chine: 0.42, chineY: 0.14, dorsalH: 0.56, dorsalW: 0.28, humpX: 0.62, humpH: 0.44, humpW: 0.34, bellyFlat: 0.48, canopySill: 0, waistFlare: 0.28, waistY: -0.06 },
-          { z: -1.0, halfW: 3.18, topH: 1.02, botH: 0.86, centerY: -0.02, nTop: 2.45, nBot: 2.4, chine: 0.52, chineY: 0.18, dorsalH: 0.66, dorsalW: 0.34, humpX: 0.58, humpH: 0.32, humpW: 0.38, bellyFlat: 0.45, canopySill: 0.04, waistFlare: 0.38, waistY: -0.04 },
+          { z: -10.45, halfW: 2.85, topH: 0.62, botH: 0.66, centerY: -0.16, nTop: 2.3, nBot: 2.3, chine: 0.25, chineY: 0.08, dorsalH: 0.22, dorsalW: 0.22, humpX: 0.68, humpH: 0.42, humpW: 0.32, bellyFlat: 0.34, canopySill: 0, waistFlare: 0.0, waistY: -0.08 },
+          { z: -8.6, halfW: 3.05, topH: 0.74, botH: 0.74, centerY: -0.12, nTop: 2.35, nBot: 2.3, chine: 0.32, chineY: 0.1, dorsalH: 0.36, dorsalW: 0.26, humpX: 0.66, humpH: 0.48, humpW: 0.34, bellyFlat: 0.38, canopySill: 0, waistFlare: 0.12, waistY: -0.08 },
+          { z: -5.2, halfW: 3.25, topH: 0.92, botH: 0.84, centerY: -0.06, nTop: 2.32, nBot: 2.28, chine: 0.42, chineY: 0.14, dorsalH: 0.56, dorsalW: 0.3, humpX: 0.62, humpH: 0.44, humpW: 0.36, bellyFlat: 0.4, canopySill: 0, waistFlare: 0.28, waistY: -0.06 },
+          { z: -1.0, halfW: 3.18, topH: 1.02, botH: 0.86, centerY: -0.02, nTop: 2.28, nBot: 2.24, chine: 0.52, chineY: 0.18, dorsalH: 0.66, dorsalW: 0.36, humpX: 0.58, humpH: 0.32, humpW: 0.4, bellyFlat: 0.38, canopySill: 0.04, waistFlare: 0.38, waistY: -0.04 },
           { z: 2.4, halfW: 2.48, topH: 1.06, botH: 0.86, centerY: 0.02, nTop: 2.25, nBot: 2.2, chine: 0.46, chineY: 0.22, dorsalH: 0.52, dorsalW: 0.42, humpX: 0.52, humpH: 0.12, humpW: 0.42, bellyFlat: 0.34, canopySill: 0.18, waistFlare: 0.34, waistY: 0.0 },
           { z: 5.4, halfW: 1.62, topH: 1.04, botH: 0.86, centerY: 0.04, nTop: 2.1, nBot: 2.05, chine: 0.32, chineY: 0.2, dorsalH: 0.16, dorsalW: 0.48, humpX: 0, humpH: 0, humpW: 0.5, bellyFlat: 0.18, canopySill: 0.26, waistFlare: 0.16, waistY: 0.06 },
           { z: 8.2, halfW: 1.12, topH: 0.94, botH: 0.82, centerY: -0.06, nTop: 2.0, nBot: 2.0, chine: 0.16, chineY: 0.1, dorsalH: 0, dorsalW: 0.5, humpX: 0, humpH: 0, humpW: 0.5, bellyFlat: 0.08, canopySill: 0.16, waistFlare: 0, waistY: 0 },
@@ -407,16 +407,16 @@ function getSpec(type: number): AirframeSpec {
         noseTipY: -0.24,
         hasPitot: false,
         controls: [
-          // Wide flat shrouded stealth aft deck for rectangular exhaust troughs
-          { z: -10.25, halfW: 3.05, topH: 0.44, botH: 0.44, centerY: -0.02, nTop: 3.6, nBot: 3.4, chine: 0.72, chineY: -0.1, dorsalH: 0.1, dorsalW: 0.45, humpX: 0.56, humpH: 0.18, humpW: 0.34, bellyFlat: 0.72, canopySill: 0, waistFlare: 0.15, waistY: -0.06 },
-          { z: -7.8, halfW: 3.42, topH: 0.66, botH: 0.56, centerY: -0.02, nTop: 3.2, nBot: 3.2, chine: 0.85, chineY: -0.1, dorsalH: 0.18, dorsalW: 0.44, humpX: 0.55, humpH: 0.32, humpW: 0.36, bellyFlat: 0.75, canopySill: 0, waistFlare: 0.25, waistY: -0.06 },
-          { z: -3.8, halfW: 3.56, topH: 0.82, botH: 0.62, centerY: 0.0, nTop: 2.9, nBot: 3.1, chine: 0.94, chineY: -0.12, dorsalH: 0.28, dorsalW: 0.46, humpX: 0.52, humpH: 0.38, humpW: 0.36, bellyFlat: 0.78, canopySill: 0, waistFlare: 0.35, waistY: -0.04 },
-          { z: 0.6, halfW: 3.25, topH: 0.88, botH: 0.64, centerY: 0.0, nTop: 2.75, nBot: 3.0, chine: 0.98, chineY: -0.12, dorsalH: 0.36, dorsalW: 0.48, humpX: 0.52, humpH: 0.26, humpW: 0.38, bellyFlat: 0.75, canopySill: 0.06, waistFlare: 0.32, waistY: -0.04 },
-          { z: 4.2, halfW: 2.52, topH: 0.84, botH: 0.62, centerY: 0.0, nTop: 2.6, nBot: 2.85, chine: 0.96, chineY: -0.1, dorsalH: 0.24, dorsalW: 0.48, humpX: 0.45, humpH: 0.08, humpW: 0.42, bellyFlat: 0.68, canopySill: 0.22, waistFlare: 0.14, waistY: 0.0 },
-          { z: 7.4, halfW: 1.72, topH: 0.76, botH: 0.54, centerY: -0.02, nTop: 2.55, nBot: 2.75, chine: 0.88, chineY: -0.08, dorsalH: 0.04, dorsalW: 0.5, humpX: 0, humpH: 0, humpW: 0.5, bellyFlat: 0.55, canopySill: 0.24, waistFlare: 0, waistY: 0 },
-          { z: 10.6, halfW: 1.06, topH: 0.52, botH: 0.4, centerY: -0.1, nTop: 2.6, nBot: 2.65, chine: 0.68, chineY: -0.06, dorsalH: 0, dorsalW: 0.5, humpX: 0, humpH: 0, humpW: 0.5, bellyFlat: 0.36, canopySill: 0, waistFlare: 0, waistY: 0 },
-          { z: 12.8, halfW: 0.52, topH: 0.26, botH: 0.22, centerY: -0.18, nTop: 2.7, nBot: 2.7, chine: 0.32, chineY: -0.04, dorsalH: 0, dorsalW: 0.5, humpX: 0, humpH: 0, humpW: 0.5, bellyFlat: 0.18, canopySill: 0, waistFlare: 0, waistY: 0 },
-          { z: 14.35, halfW: 0.045, topH: 0.028, botH: 0.028, centerY: -0.24, nTop: 2.6, nBot: 2.6, chine: 0, chineY: 0, dorsalH: 0, dorsalW: 0.5, humpX: 0, humpH: 0, humpW: 0.5, bellyFlat: 0, canopySill: 0, waistFlare: 0, waistY: 0 },
+          // Wide sleek sculpted stealth aft deck for shrouded exhaust troughs (smoothly crowned, no flat box slab)
+          { z: -10.25, halfW: 3.05, topH: 0.44, botH: 0.44, centerY: -0.02, nTop: 2.58, nBot: 2.48, chine: 0.68, chineY: -0.1, dorsalH: 0.1, dorsalW: 0.48, humpX: 0.56, humpH: 0.18, humpW: 0.38, bellyFlat: 0.48, canopySill: 0, waistFlare: 0.15, waistY: -0.06 },
+          { z: -7.8, halfW: 3.42, topH: 0.66, botH: 0.56, centerY: -0.02, nTop: 2.48, nBot: 2.42, chine: 0.8, chineY: -0.1, dorsalH: 0.18, dorsalW: 0.46, humpX: 0.55, humpH: 0.32, humpW: 0.4, bellyFlat: 0.52, canopySill: 0, waistFlare: 0.25, waistY: -0.06 },
+          { z: -3.8, halfW: 3.56, topH: 0.82, botH: 0.62, centerY: 0.0, nTop: 2.4, nBot: 2.42, chine: 0.88, chineY: -0.12, dorsalH: 0.28, dorsalW: 0.48, humpX: 0.52, humpH: 0.38, humpW: 0.4, bellyFlat: 0.54, canopySill: 0, waistFlare: 0.35, waistY: -0.04 },
+          { z: 0.6, halfW: 3.25, topH: 0.88, botH: 0.64, centerY: 0.0, nTop: 2.34, nBot: 2.38, chine: 0.9, chineY: -0.12, dorsalH: 0.36, dorsalW: 0.5, humpX: 0.52, humpH: 0.26, humpW: 0.42, bellyFlat: 0.5, canopySill: 0.06, waistFlare: 0.32, waistY: -0.04 },
+          { z: 4.2, halfW: 2.52, topH: 0.84, botH: 0.62, centerY: 0.0, nTop: 2.28, nBot: 2.32, chine: 0.88, chineY: -0.1, dorsalH: 0.24, dorsalW: 0.5, humpX: 0.45, humpH: 0.08, humpW: 0.44, bellyFlat: 0.44, canopySill: 0.22, waistFlare: 0.14, waistY: 0.0 },
+          { z: 7.4, halfW: 1.72, topH: 0.76, botH: 0.54, centerY: -0.02, nTop: 2.25, nBot: 2.28, chine: 0.8, chineY: -0.08, dorsalH: 0.04, dorsalW: 0.5, humpX: 0, humpH: 0, humpW: 0.5, bellyFlat: 0.36, canopySill: 0.24, waistFlare: 0, waistY: 0 },
+          { z: 10.6, halfW: 1.06, topH: 0.52, botH: 0.4, centerY: -0.1, nTop: 2.24, nBot: 2.24, chine: 0.6, chineY: -0.06, dorsalH: 0, dorsalW: 0.5, humpX: 0, humpH: 0, humpW: 0.5, bellyFlat: 0.24, canopySill: 0, waistFlare: 0, waistY: 0 },
+          { z: 12.8, halfW: 0.52, topH: 0.26, botH: 0.22, centerY: -0.18, nTop: 2.22, nBot: 2.22, chine: 0.28, chineY: -0.04, dorsalH: 0, dorsalW: 0.5, humpX: 0, humpH: 0, humpW: 0.5, bellyFlat: 0.12, canopySill: 0, waistFlare: 0, waistY: 0 },
+          { z: 14.35, halfW: 0.045, topH: 0.028, botH: 0.028, centerY: -0.24, nTop: 2.1, nBot: 2.1, chine: 0, chineY: 0, dorsalH: 0, dorsalW: 0.5, humpX: 0, humpH: 0, humpW: 0.5, bellyFlat: 0, canopySill: 0, waistFlare: 0, waistY: 0 },
         ],
         canopy: { zStart: 2.6, zEnd: 9.25, peakZ: 6.1, maxW: 0.88, maxH: 0.84, baseY: 0.62, frontTilt: 0.45, rearSlope: 0.85, frameless: true, hasBow: false, bowZ: 0, windscreenZ: 0 },
         engines: { count: 2, offsetX: 1.72, offsetY: 0.12, exitZ: -10.2, nozzleLen: 0.9, radius: 0.72, stealthTrough: true, troughWidth: 1.02, troughHeight: 0.34 },
@@ -433,10 +433,10 @@ function getSpec(type: number): AirframeSpec {
         noseTipY: -0.34,
         hasPitot: true,
         controls: [
-          { z: -10.5, halfW: 2.95, topH: 0.62, botH: 0.66, centerY: -0.14, nTop: 2.8, nBot: 2.6, chine: 0.36, chineY: 0.08, dorsalH: 0.3, dorsalW: 0.24, humpX: 0.65, humpH: 0.42, humpW: 0.34, bellyFlat: 0.42, canopySill: 0, waistFlare: 0.14, waistY: -0.06 },
-          { z: -7.8, halfW: 3.35, topH: 0.82, botH: 0.78, centerY: -0.1, nTop: 2.75, nBot: 2.55, chine: 0.44, chineY: 0.12, dorsalH: 0.48, dorsalW: 0.28, humpX: 0.64, humpH: 0.46, humpW: 0.36, bellyFlat: 0.46, canopySill: 0, waistFlare: 0.28, waistY: -0.08 },
-          { z: -3.6, halfW: 3.58, topH: 0.96, botH: 0.84, centerY: -0.04, nTop: 2.6, nBot: 2.5, chine: 0.52, chineY: 0.14, dorsalH: 0.62, dorsalW: 0.34, humpX: 0.6, humpH: 0.4, humpW: 0.38, bellyFlat: 0.5, canopySill: 0, waistFlare: 0.42, waistY: -0.06 },
-          { z: 0.6, halfW: 3.15, topH: 1.0, botH: 0.84, centerY: -0.02, nTop: 2.45, nBot: 2.4, chine: 0.58, chineY: 0.16, dorsalH: 0.58, dorsalW: 0.4, humpX: 0.54, humpH: 0.22, humpW: 0.42, bellyFlat: 0.42, canopySill: 0.08, waistFlare: 0.4, waistY: -0.08 },
+          { z: -10.5, halfW: 2.95, topH: 0.62, botH: 0.66, centerY: -0.14, nTop: 2.4, nBot: 2.34, chine: 0.36, chineY: 0.08, dorsalH: 0.3, dorsalW: 0.28, humpX: 0.65, humpH: 0.42, humpW: 0.36, bellyFlat: 0.36, canopySill: 0, waistFlare: 0.14, waistY: -0.06 },
+          { z: -7.8, halfW: 3.35, topH: 0.82, botH: 0.78, centerY: -0.1, nTop: 2.42, nBot: 2.32, chine: 0.44, chineY: 0.12, dorsalH: 0.48, dorsalW: 0.32, humpX: 0.64, humpH: 0.46, humpW: 0.38, bellyFlat: 0.38, canopySill: 0, waistFlare: 0.28, waistY: -0.08 },
+          { z: -3.6, halfW: 3.58, topH: 0.96, botH: 0.84, centerY: -0.04, nTop: 2.36, nBot: 2.3, chine: 0.52, chineY: 0.14, dorsalH: 0.62, dorsalW: 0.36, humpX: 0.6, humpH: 0.4, humpW: 0.4, bellyFlat: 0.42, canopySill: 0, waistFlare: 0.42, waistY: -0.06 },
+          { z: 0.6, halfW: 3.15, topH: 1.0, botH: 0.84, centerY: -0.02, nTop: 2.3, nBot: 2.26, chine: 0.58, chineY: 0.16, dorsalH: 0.58, dorsalW: 0.42, humpX: 0.54, humpH: 0.22, humpW: 0.44, bellyFlat: 0.36, canopySill: 0.08, waistFlare: 0.4, waistY: -0.08 },
           { z: 3.8, halfW: 2.28, topH: 0.98, botH: 0.8, centerY: 0.02, nTop: 2.35, nBot: 2.3, chine: 0.54, chineY: 0.18, dorsalH: 0.36, dorsalW: 0.46, humpX: 0, humpH: 0, humpW: 0.5, bellyFlat: 0.32, canopySill: 0.2, waistFlare: 0.24, waistY: -0.04 },
           { z: 7.2, halfW: 1.48, topH: 0.92, botH: 0.72, centerY: -0.02, nTop: 2.25, nBot: 2.2, chine: 0.4, chineY: 0.12, dorsalH: 0.08, dorsalW: 0.5, humpX: 0, humpH: 0, humpW: 0.5, bellyFlat: 0.18, canopySill: 0.22, waistFlare: 0.08, waistY: 0 },
           { z: 10.6, halfW: 0.92, topH: 0.64, botH: 0.54, centerY: -0.14, nTop: 2.25, nBot: 2.2, chine: 0.24, chineY: 0.05, dorsalH: 0, dorsalW: 0.5, humpX: 0, humpH: 0, humpW: 0.5, bellyFlat: 0.1, canopySill: 0, waistFlare: 0, waistY: 0 },
@@ -574,8 +574,8 @@ function buildAirframe(type: number): AirframeBuild {
   // ============================================================
   // 1. UNIFIED SINGLE-BODY SCULPTED FUSELAGE (smooth Catmull-Rom)
   // ============================================================
-  const fStations = sampleControls(spec.controls, 36);
-  const fSegs = 56;
+  const fStations = sampleControls(spec.controls, 48);
+  const fSegs = 64;
   const fGrid: Vec3[][] = [];
   for (const s of fStations) {
     const ring: Vec3[] = [];
@@ -616,8 +616,8 @@ function buildAirframe(type: number): AirframeBuild {
   // ============================================================
   {
     const c = spec.canopy;
-    const cRows = 14;
-    const cSegs = 28;
+    const cRows = 20;
+    const cSegs = 36;
     const cGrid: Vec3[][] = [];
     for (let i = 0; i < cRows; i++) {
       const u = i / (cRows - 1); // 0 = rear, 1 = front
@@ -637,8 +637,8 @@ function buildAirframe(type: number): AirframeBuild {
         const th = (k * Math.PI * 2) / cSegs;
         const cx = Math.cos(th);
         const sy = Math.sin(th);
-        // Slightly pinched lower skirt so glass tucks cleanly into recessed fuselage sill
-        const skirt = sy < 0 ? 0.32 : 1.0;
+        // Smoothly blended lower skirt so glass curves organically into fuselage sill with zero crease
+        const skirt = lerp(0.32, 1.0, smoothstep(-0.42, 0.22, sy));
         const y = c.baseY - baseDrop + sy * h * skirt;
         ring.push([cx * w, y, z]);
       }
@@ -664,30 +664,38 @@ function buildAirframe(type: number): AirframeBuild {
     }
     emitClosedLoft(sGrid, Finish.Graphite, { capStart: true, capEnd: true });
 
-    // Metallic canopy frame bow / windscreen arch (omitted for frameless stealth YF-23)
+    // Sleek low-profile contoured windscreen bow (omitted for frameless stealth YF-23)
     if (c.hasBow) {
-      for (const archZ of [c.bowZ, c.windscreenZ]) {
-        const t = (archZ - c.zStart) / (c.zEnd - c.zStart);
-        const peakT = (c.peakZ - c.zStart) / (c.zEnd - c.zStart);
+      const archZ = c.windscreenZ;
+      const peakT = (c.peakZ - c.zStart) / (c.zEnd - c.zStart);
+      const bowSegs = 32;
+      const bowSlices: [number, number][] = [
+        [-0.048, -0.008],
+        [-0.022, 0.006],
+        [0.0, 0.009],
+        [0.022, 0.006],
+        [0.048, -0.008],
+      ];
+      const bGrid: Vec3[][] = bowSlices.map(([dz, lift]) => {
+        const z = archZ + dz;
+        const t = Math.max(0.02, Math.min(0.98, (z - c.zStart) / (c.zEnd - c.zStart)));
         const profile =
           t < peakT
             ? Math.pow(Math.sin(((t / peakT) * Math.PI) / 2), c.rearSlope)
             : Math.pow(Math.cos((((t - peakT) / (1 - peakT)) * Math.PI) / 2), c.frontTilt);
-        const w = c.maxW * Math.pow(profile, 0.72) + 0.016;
-        const h = c.maxH * profile + 0.018;
+        const w = c.maxW * Math.pow(profile, 0.72) + lift;
+        const h = c.maxH * profile + lift;
         const baseY = c.baseY - (1 - t) * 0.06;
-        const bGrid: Vec3[][] = [];
-        for (const dz of [-0.045, 0.045]) {
-          const ring: Vec3[] = [];
-          for (let k = 0; k < 24; k++) {
-            const th = (k * Math.PI * 2) / 24;
-            const sy = Math.sin(th);
-            ring.push([Math.cos(th) * w, baseY + sy * h * (sy < 0 ? 0.1 : 1), archZ + dz - sy * 0.14]);
-          }
-          bGrid.push(ring);
+        const ring: Vec3[] = [];
+        for (let k = 0; k < bowSegs; k++) {
+          const th = (k * Math.PI * 2) / bowSegs;
+          const sy = Math.sin(th);
+          const skirt = lerp(0.18, 1.0, smoothstep(-0.35, 0.25, sy));
+          ring.push([Math.cos(th) * w, baseY + sy * h * skirt, z - sy * 0.14]);
         }
-        emitClosedLoft(bGrid, Finish.Graphite);
-      }
+        return ring;
+      });
+      emitClosedLoft(bGrid, Finish.Trim);
     }
   }
 
@@ -707,9 +715,9 @@ function buildAirframe(type: number): AirframeBuild {
   ) => {
     const grid: Vec3[][] = [];
     for (let s = 0; s < spanSteps; s++) {
-      // Cosine-biased span spacing slightly denser near root & tip
+      // Gentle cosine-biased span spacing denser near root fillet & rounded tip
       const raw = s / (spanSteps - 1);
-      const u = raw;
+      const u = raw * 0.72 + 0.5 * (1 - Math.cos(Math.PI * raw)) * 0.28;
       const st = evalStation(u);
       const ring: Vec3[] = [];
       for (let k = 0; k < chordSteps; k++) {
@@ -719,12 +727,12 @@ function buildAirframe(type: number): AirframeBuild {
       grid.push(ring);
     }
 
-    // Compute smooth per-vertex normals AND enforce outward orientation from section center!
+    // Compute smooth per-vertex normals (fully wrapped around trailing & leading edges!)
     const normals: Vec3[][] = Array.from({ length: spanSteps }, () => new Array<Vec3>(chordSteps));
     for (let s = 0; s < spanSteps; s++) {
       const center = ringCenter(grid[s]);
       for (let k = 0; k < chordSteps; k++) {
-        const kp = k === 0 ? k : (k - 1 + chordSteps) % chordSteps;
+        const kp = (k - 1 + chordSteps) % chordSteps;
         const kn = (k + 1) % chordSteps;
         const dC = sub(grid[s][kn], grid[s][kp]);
         const dS = sub(grid[Math.min(spanSteps - 1, s + 1)][k], grid[Math.max(0, s - 1)][k]);
@@ -769,15 +777,19 @@ function buildAirframe(type: number): AirframeBuild {
       const tipCenter = ringCenter(tipRing);
       const spanOut = safeNorm(sub(tipCenter, ringCenter(grid[last - 1])), [1, 0, 0]);
       if (opts?.tipDome !== false) {
-        const domeRing: Vec3[] = tipRing.map(p => add(lerpVec(tipCenter, p, 0.55), scale(spanOut, 0.04)));
-        const domeTip = add(tipCenter, scale(spanOut, 0.065));
+        const domeRingA: Vec3[] = tipRing.map(p => add(lerpVec(tipCenter, p, 0.78), scale(spanOut, 0.025)));
+        const domeRingB: Vec3[] = tipRing.map(p => add(lerpVec(tipCenter, p, 0.42), scale(spanOut, 0.052)));
+        const domeTip = add(tipCenter, scale(spanOut, 0.07));
         for (let k = 0; k < chordSteps; k++) {
           const kn = (k + 1) % chordSteps;
-          const n0 = safeNorm(add(normals[last][k], spanOut));
-          const n1 = safeNorm(add(normals[last][kn], spanOut));
-          const capN = safeNorm(add(scale(add(normals[last][k], normals[last][kn]), 0.35), spanOut));
-          emitQuad(tipRing[k], tipRing[kn], domeRing[kn], domeRing[k], n0, n1, capN, capN, m, capN);
-          emitTri(domeRing[k], domeRing[kn], domeTip, capN, capN, spanOut, m, capN);
+          const n0 = safeNorm(add(normals[last][k], scale(spanOut, 0.35)));
+          const n1 = safeNorm(add(normals[last][kn], scale(spanOut, 0.35)));
+          const nA0 = safeNorm(add(scale(normals[last][k], 0.65), scale(spanOut, 0.75)));
+          const nA1 = safeNorm(add(scale(normals[last][kn], 0.65), scale(spanOut, 0.75)));
+          const nB = safeNorm(add(scale(add(normals[last][k], normals[last][kn]), 0.25), spanOut));
+          emitQuad(tipRing[k], tipRing[kn], domeRingA[kn], domeRingA[k], n0, n1, nA1, nA0, m, nA0);
+          emitQuad(domeRingA[k], domeRingA[kn], domeRingB[kn], domeRingB[k], nA0, nA1, nB, nB, m, nB);
+          emitTri(domeRingB[k], domeRingB[kn], domeTip, nB, nB, spanOut, m, nB);
         }
       } else {
         for (let k = 0; k < chordSteps; k++) {
@@ -812,16 +824,16 @@ function buildAirframe(type: number): AirframeBuild {
     const rootX = spec.wing.rootX;
     const tipX = wGeo.span;
     buildFoil(
-      9,
-      24,
+      13,
+      28,
       u => {
         const s = lerp(rootX, tipX, u);
         const le = wGeo.leadingBase + wGeo.leadingSlope * s;
         const te = wGeo.trailingBase + wGeo.trailingSlope * s;
         const chord = Math.max(0.45, le - te);
-        // Smooth root fillet flaring into hull + graceful tip taper
-        const fillet = spec.wing.lerxFlare * Math.pow(1 - u, 3.0);
-        const thick = lerp(spec.wing.rootThick, spec.wing.tipThick, u) + fillet * 0.14;
+        // Smooth root fillet flaring gently into hull + graceful tip taper
+        const fillet = spec.wing.lerxFlare * Math.pow(1 - u, 2.5);
+        const thick = lerp(spec.wing.rootThick, spec.wing.tipThick, u) + fillet * 0.16;
         const camber = spec.wing.camber * (1 - u * 0.65);
         const twistY = -spec.wing.washout * u;
         const dy = spec.wing.dihedral * (s - rootX);
@@ -843,8 +855,8 @@ function buildAirframe(type: number): AirframeBuild {
     if (spec.lerx) {
       const lx = spec.lerx;
       buildFoil(
-        6,
-        18,
+        9,
+        22,
         u => {
           const s = lerp(lx.rootX, lx.tipX, u);
           const le = lerp(lx.zFront, lx.tipFront, Math.pow(u, 0.85));
@@ -866,8 +878,8 @@ function buildAirframe(type: number): AirframeBuild {
     if (spec.tail) {
       const tl = spec.tail;
       buildFoil(
-        6,
-        18,
+        8,
+        22,
         u => {
           const s = lerp(tl.rootX, tl.tipX, u);
           const le = lerp(tl.rootLE, tl.tipLE, u);
@@ -890,8 +902,8 @@ function buildAirframe(type: number): AirframeBuild {
     if (spec.canards) {
       const cn = spec.canards;
       buildFoil(
-        5,
-        16,
+        7,
+        20,
         u => {
           const s = lerp(cn.rootX, cn.tipX, u);
           const le = lerp(cn.rootLE, cn.tipLE, u);
@@ -914,8 +926,8 @@ function buildAirframe(type: number): AirframeBuild {
     if (side === 1 || spec.fin.twin) {
       const fn = spec.fin;
       buildFoil(
-        7,
-        20,
+        10,
+        24,
         u => {
           const hSpan = fn.height * u;
           const le = lerp(fn.rootLE, fn.tipLE, u);
@@ -945,7 +957,7 @@ function buildAirframe(type: number): AirframeBuild {
     const railR = spec.wing.tipRailRadius;
     const railL = spec.wing.tipRailLen;
     {
-      const rSegs = 14;
+      const rSegs = 20;
       const rRows: [number, number][] = [
         [tipZ - 0.32, railR * 0.45],
         [tipZ, railR * 0.96],
@@ -961,11 +973,17 @@ function buildAirframe(type: number): AirframeBuild {
       );
       emitClosedLoft(rGrid, Finish.Graphite, { capStart: true, capEnd: true });
 
-      // Recessed port red / starboard green wingtip nav light band
-      const lGrid: Vec3[][] = [tipZ + 0.25, tipZ + 0.68].map(z =>
+      // Flush contoured port red / starboard green wingtip nav light lens (chamfered ends, zero step)
+      const lRows: [number, number][] = [
+        [tipZ + 0.22, railR * 0.97],
+        [tipZ + 0.31, railR * 1.008],
+        [tipZ + 0.62, railR * 1.008],
+        [tipZ + 0.71, railR * 0.97],
+      ];
+      const lGrid: Vec3[][] = lRows.map(([z, r]) =>
         Array.from({ length: rSegs }, (_, k) => {
           const a = (k * Math.PI * 2) / rSegs;
-          return [tipXPos + Math.cos(a) * (railR * 1.04), WING_Y_OFFSET + Math.sin(a) * (railR * 1.04), z];
+          return [tipXPos + Math.cos(a) * r, WING_Y_OFFSET + Math.sin(a) * r, z];
         })
       );
       emitClosedLoft(lGrid, Finish.Light);
@@ -1000,11 +1018,11 @@ function buildAirframe(type: number): AirframeBuild {
     }
 
     // ============================================================
-    // 5. SCULPTED BLENDED INTAKES (outer cowl + lip flange + deep tunnel)
+    // 5. SCULPTED BLENDED INTAKES (organic rounded cowl + rolled lip + deep tunnel)
     // ============================================================
     {
       const it = spec.intakes;
-      const iSegs = 24;
+      const iSegs = 32;
       const ix = it.x * side;
       const evalIntakeRing = (z: number, rx: number, ry: number, cy: number, expand = 0): Vec3[] => {
         const ring: Vec3[] = [];
@@ -1013,45 +1031,52 @@ function buildAirframe(type: number): AirframeBuild {
           let c = Math.cos(th);
           let s = Math.sin(th);
           if (it.shape === 'chinbox' || it.shape === 'dorsal' || it.shape === 'canted') {
-            // Rounded rectangular / trapezoidal stealth duct
-            const e = it.shape === 'dorsal' ? 0.48 : 0.55;
+            // Sleek organic rounded oval-trapezoid duct (no harsh square box corners!)
+            const e = it.shape === 'dorsal' ? 0.78 : 0.74;
             c = Math.sign(c) * Math.pow(Math.max(1e-6, Math.abs(c)), e);
             s = Math.sign(s) * Math.pow(Math.max(1e-6, Math.abs(s)), e);
           } else if (it.shape === 'halfcone') {
-            // D-shaped Mirage side inlet (flat inner edge toward hull)
-            if (c * side < 0) c *= 0.6;
+            // Smooth D-shaped Mirage side inlet (gentle blend on inner fuselage side, zero crease)
+            const innerBlend = smoothstep(-0.35, 0.35, -c * side);
+            c *= lerp(1.0, 0.68, innerBlend);
           }
           const x = ix + c * (rx + expand) + s * it.skew * ry * side;
           const y = cy + s * (ry + expand);
           // Slight supersonic top-lip rake on leading edge
-          const rake = z > it.zFront - 0.12 ? s * 0.22 : 0;
+          const rake = z > it.zFront - 0.14 ? s * 0.2 * smoothstep(it.zFront - 0.14, it.zFront + 0.06, z) : 0;
           ring.push([x, y, z + rake]);
         }
         return ring;
       };
 
-      // Outer cowling smoothly blending back into the fuselage waist
+      // Outer cowling smoothly flaring back into the fuselage waist (7 lofted stations)
       const outerGrid: Vec3[][] = [
-        evalIntakeRing(it.zBack, it.width * 0.72, it.height * 0.66, it.y + 0.04, 0),
-        evalIntakeRing(lerp(it.zBack, it.zFront, 0.42), it.width * 1.02, it.height * 0.96, it.y + 0.02, 0),
-        evalIntakeRing(it.zFront - 0.35, it.width, it.height * 0.95, it.y, 0),
+        evalIntakeRing(it.zBack, it.width * 0.56, it.height * 0.52, it.y + 0.05, 0),
+        evalIntakeRing(lerp(it.zBack, it.zFront, 0.22), it.width * 0.84, it.height * 0.78, it.y + 0.035, 0),
+        evalIntakeRing(lerp(it.zBack, it.zFront, 0.48), it.width * 0.99, it.height * 0.93, it.y + 0.02, 0),
+        evalIntakeRing(lerp(it.zBack, it.zFront, 0.72), it.width * 1.02, it.height * 0.96, it.y + 0.01, 0),
+        evalIntakeRing(it.zFront - 0.55, it.width, it.height * 0.95, it.y, 0),
+        evalIntakeRing(it.zFront - 0.22, it.width * 0.97, it.height * 0.92, it.y, 0),
         evalIntakeRing(it.zFront, it.width * 0.94, it.height * 0.88, it.y, 0),
       ];
       emitClosedLoft(outerGrid, Finish.Skin);
 
-      // Rounded metallic/RAM leading intake lip flange (wrapped cleanly around mouth)
+      // Smoothly rolled supersonic leading intake lip flange (5 curved arc stations)
       const lipGrid: Vec3[][] = [
-        evalIntakeRing(it.zFront - 0.04, it.width * 0.94, it.height * 0.88, it.y, 0.015),
-        evalIntakeRing(it.zFront + 0.12, it.width * 0.91, it.height * 0.85, it.y, 0.0),
-        evalIntakeRing(it.zFront + 0.07, it.width * 0.91 - it.lipThick, it.height * 0.85 - it.lipThick, it.y, 0.0),
+        evalIntakeRing(it.zFront - 0.06, it.width * 0.945, it.height * 0.885, it.y, 0.008),
+        evalIntakeRing(it.zFront + 0.03, it.width * 0.935, it.height * 0.875, it.y, 0.006),
+        evalIntakeRing(it.zFront + 0.11, it.width * 0.91 - it.lipThick * 0.18, it.height * 0.85 - it.lipThick * 0.18, it.y, 0.0),
+        evalIntakeRing(it.zFront + 0.11, it.width * 0.91 - it.lipThick * 0.72, it.height * 0.85 - it.lipThick * 0.72, it.y, 0.0),
+        evalIntakeRing(it.zFront + 0.04, it.width * 0.91 - it.lipThick, it.height * 0.85 - it.lipThick, it.y, 0.0),
       ];
       emitClosedLoft(lipGrid, Finish.Flange);
 
       // Deep dark interior compressor tunnel (flipNormals=true -> outward normals face INTO the duct cavity!)
       const innerGrid: Vec3[][] = [
         evalIntakeRing(it.zFront - it.tunnelDepth, it.width * 0.72, it.height * 0.68, it.y, 0),
+        evalIntakeRing(lerp(it.zFront - it.tunnelDepth, it.zFront, 0.52), it.width * 0.82, it.height * 0.76, it.y, 0),
         evalIntakeRing(it.zFront - 0.6, it.width * 0.88 - it.lipThick, it.height * 0.82 - it.lipThick, it.y, 0),
-        evalIntakeRing(it.zFront + 0.06, it.width * 0.91 - it.lipThick, it.height * 0.85 - it.lipThick, it.y, 0),
+        evalIntakeRing(it.zFront + 0.04, it.width * 0.91 - it.lipThick, it.height * 0.85 - it.lipThick, it.y, 0),
       ];
       emitClosedLoft(innerGrid, Finish.Intake, { capStart: true, capStartMat: Finish.Intake, flipNormals: true });
 
@@ -1060,11 +1085,13 @@ function buildAirframe(type: number): AirframeBuild {
         const coneX = ix - side * it.width * 0.56;
         const coneGrid: Vec3[][] = [
           [it.zFront - 0.35, 0.34, 0.36],
-          [it.zFront + 0.08, 0.28, 0.3],
-          [it.zFront + 0.82, 0.03, 0.03],
+          [it.zFront - 0.12, 0.32, 0.34],
+          [it.zFront + 0.1, 0.27, 0.29],
+          [it.zFront + 0.48, 0.16, 0.17],
+          [it.zFront + 0.82, 0.025, 0.025],
         ].map(([z, rx, ry]) =>
-          Array.from({ length: 14 }, (_, k) => {
-            const a = (k * Math.PI * 2) / 14;
+          Array.from({ length: 18 }, (_, k) => {
+            const a = (k * Math.PI * 2) / 18;
             return [coneX + Math.cos(a) * rx, it.y + Math.sin(a) * ry, z];
           })
         );
@@ -1087,21 +1114,23 @@ function buildAirframe(type: number): AirframeBuild {
   for (const [ex, ey, ez] of enginePositions) {
     const en = spec.engines;
     if (en.stealthTrough) {
-      // Wraith YF-23 flat shrouded rectangular stealth exhaust trough!
+      // Wraith YF-23 sleek sculpted shrouded stealth exhaust trough (softly rounded, not boxy!)
       const tw = en.troughWidth ?? 1.0;
       const th = en.troughHeight ?? 0.34;
-      const tSegs = 24;
+      const tSegs = 32;
       const evalTrough = (z: number, sx: number, sy: number, inset = 0): Vec3[] =>
         Array.from({ length: tSegs }, (_, k) => {
           const a = (k * Math.PI * 2) / tSegs;
-          const c = Math.sign(Math.cos(a)) * Math.pow(Math.max(1e-6, Math.abs(Math.cos(a))), 0.38);
-          const s = Math.sign(Math.sin(a)) * Math.pow(Math.max(1e-6, Math.abs(Math.sin(a))), 0.38);
+          const c = Math.sign(Math.cos(a)) * Math.pow(Math.max(1e-6, Math.abs(Math.cos(a))), 0.62);
+          const s = Math.sign(Math.sin(a)) * Math.pow(Math.max(1e-6, Math.abs(Math.sin(a))), 0.62);
           return [ex + c * Math.max(0.05, sx - inset), ey + s * Math.max(0.04, sy - inset), z];
         });
       emitClosedLoft(
         [
           evalTrough(ez - 0.55, tw * 0.88, th * 0.86),
+          evalTrough(ez - 0.3, tw * 0.96, th * 0.95),
           evalTrough(ez - 0.05, tw, th),
+          evalTrough(ez + 0.38, tw * 1.05, th * 1.07),
           evalTrough(ez + 0.85, tw * 1.08, th * 1.12),
         ],
         Finish.Exhaust
@@ -1123,9 +1152,9 @@ function buildAirframe(type: number): AirframeBuild {
         emitTri(hCenter, hRing[kn], hRing[k], [0, 0, -1], [0, 0, -1], [0, 0, -1], Finish.Hot, [0, 0, -1]);
       }
     } else {
-      // Sculpted scalloped turkey-feather petal nozzles
+      // Smoothly sculpted scalloped turkey-feather petal nozzles (72 segs = 4 verts/petal, zero sawtooth!)
       const r = en.radius;
-      const nSegs = 36;
+      const nSegs = 72;
       const petals = 18;
       const evalNozzle = (z: number, rad: number, scallopAmp = 0): Vec3[] =>
         Array.from({ length: nSegs }, (_, k) => {
@@ -1137,9 +1166,11 @@ function buildAirframe(type: number): AirframeBuild {
 
       emitClosedLoft(
         [
-          evalNozzle(ez - en.nozzleLen, r * 0.82, 0.018),
-          evalNozzle(ez - en.nozzleLen * 0.55, r * 0.94, 0.022),
-          evalNozzle(ez - 0.05, r * 1.02, 0.01),
+          evalNozzle(ez - en.nozzleLen, r * 0.82, 0.012),
+          evalNozzle(ez - en.nozzleLen * 0.78, r * 0.89, 0.014),
+          evalNozzle(ez - en.nozzleLen * 0.52, r * 0.95, 0.013),
+          evalNozzle(ez - en.nozzleLen * 0.26, r * 1.0, 0.008),
+          evalNozzle(ez - 0.04, r * 1.02, 0.003),
           evalNozzle(ez + 0.65, r * 1.04, 0),
         ],
         Finish.Exhaust
@@ -1289,8 +1320,11 @@ float vnoise(vec2 p){
     f.y
   );
 }
-float seamAA(float d,float w,float aa){
-  return 1.-smoothstep(max(0.,w-aa*.6),w+aa*.9,abs(d));
+float lineAA(float d,float w,float aa){
+  return 1.-smoothstep(max(0.,w-aa*.5),w+aa*1.1,abs(d));
+}
+float bandAA(float x,float lo,float hi,float aa){
+  return smoothstep(lo-aa,lo+aa,x)*(1.-smoothstep(hi-aa,hi+aa,x));
 }
 vec3 aces(vec3 x){
   return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);
@@ -1311,18 +1345,21 @@ float G_Smith(float NdotV,float NdotL,float r){
   return G_SchlickGGX(NdotV,r)*G_SchlickGGX(NdotL,r);
 }
 vec3 F_Schlick(float cosT,vec3 F0){
-  return F0+(1.-F0)*pow(clamp(1.-cosT,0.,1.),5.);
+  return F0+(1.-F0)*pow(max(0.,1.-cosT),5.);
 }
 
 void main(){
-  // Compute ALL screen-space derivatives unconditionally BEFORE any discard (no non-uniform UB!)
+  // Compute ALL screen-space derivatives unconditionally BEFORE any discard/branch
   vec3 P=local;
   float x=abs(P.x),y=P.y,z=P.z;
-  float fwZ=max(.001,fwidth(z));
-  float fwX=max(.001,fwidth(x));
-  float fwY=max(.001,fwidth(y));
+  float fwZ=max(.004,fwidth(z));
+  float fwX=max(.004,fwidth(x));
+  float fwY=max(.004,fwidth(y));
   vec3 dPdx=dFdx(worldPos);
   vec3 dPdy=dFdy(worldPos);
+  float pxFootprint=length(dPdx)+length(dPdy);
+  // Gracefully fade ultra-fine aerospace lines out before they can alias into 2x2 pixel blocks
+  float detailFade=1.-smoothstep(.06,.26,pxFootprint);
 
   int m=int(material+.5);
   bool isPlume=(m==11);
@@ -1337,151 +1374,186 @@ void main(){
   if(!isPlume && dot(V,N)<0.) N=-N;
 
   // Convert sRGB livery inputs to linear space for physically correct PBR lighting
-  vec3 paintLin=pow(clamp(paint,0.,1.),vec3(2.2));
-  vec3 accentLin=pow(clamp(accent,0.,1.),vec3(2.2));
-  vec3 darkLin=vec3(.024,.032,.046);
-  vec3 primerLin=vec3(.20,.23,.18);
-  vec3 titaniumLin=vec3(.40,.41,.44);
+  vec3 paintLin=pow(max(vec3(0.),paint),vec3(2.2));
+  vec3 accentLin=pow(max(vec3(0.),accent),vec3(2.2));
+  vec3 darkLin=vec3(.028,.036,.050);
+  vec3 titaniumLin=vec3(.42,.43,.46);
 
   vec3 albedo=paintLin;
-  float metallic=.12;
-  float roughness=.36;
+  float metallic=.16;
+  float roughness=.30;
+  float clearcoat=.38;
   vec2 uv=vec2(z,x+1.35*y);
-  float panelMask=0.;
-  float rivetMask=0.;
+  float subtleSeam=0.;
   float bumpH=0.;
   float heatTint=0.;
-  float wearEdge=0.;
 
   bool isStealth=(jetType==3);
   if(isStealth){
-    roughness=.46; // matte RAM coating
-    metallic=.08;
+    roughness=.42; // sleek satin-matte RAM composite skin
+    metallic=.10;
+    clearcoat=.18;
   }
 
-  // Panel grid, subtle tile variation, rivets, & crisp livery decals per material
+  // Ultra-smooth continuous aerospace composite skin (zero boxy grids, zero checkerboard tiles!)
+  float flowStreak=vnoise(vec2(z*.28,(x+y)*2.8))-.5;
+  float satinVariation=vnoise(vec2(z*.9,x*.9+y*1.2))-.5;
+  float microFlake=vnoise(uv*28.)-.5;
+
   if(m==0){
-    // Tactical matte anti-glare nose radome
+    // Smooth anti-aliased dielectric nose radome cone sloping softly aft
     float radomeZ=jetType==4?11.0:10.55;
-    if(z>radomeZ){
-      albedo=mix(darkLin*1.65,vec3(.065,.075,.092),isStealth?.4:.8);
-      roughness=.58;
-      metallic=.04;
-    } else if(z>6.2 && y>.72-(z-6.8)*.18){
-      // Anti-glare cockpit strip
-      albedo=darkLin*1.2;
-      roughness=.64;
-      metallic=.02;
+    float radomeCurve=radomeZ-abs(y+.18)*.42-x*.28;
+    float radomeMask=smoothstep(radomeCurve-fwZ*1.8,radomeCurve+fwZ*1.8,z);
+    vec3 radomeCol=mix(darkLin*1.7,vec3(.068,.078,.096),isStealth?.42:.82);
+    albedo=mix(albedo,radomeCol,radomeMask);
+    roughness=mix(roughness,.54,radomeMask);
+    metallic=mix(metallic,.05,radomeMask);
+    clearcoat=mix(clearcoat,.12,radomeMask);
+
+    // Delicate feathered anti-glare strip ahead of windscreen
+    float agMask=smoothstep(6.0,6.6,z)*(1.-smoothstep(radomeCurve-.25,radomeCurve+.08,z))
+      *smoothstep(.58-fwY*2.,.72+fwY*2.,y+(z-6.8)*.16)
+      *(1.-smoothstep(.45,.72,x));
+    albedo=mix(albedo,darkLin*1.25,agMask*.82);
+    roughness=mix(roughness,.60,agMask*.75);
+    clearcoat=mix(clearcoat,.08,agMask*.75);
+
+    // Smooth tapered dorsal spine accent spline (soft feathered nose/tail ends, no hard rectangle!)
+    if(!isStealth){
+      float dorsalMask=bandAA(z,1.8,8.4,1.15)*bandAA(y,.44,.70,.055)*(1.-smoothstep(.35,.78,x));
+      albedo=mix(albedo,accentLin,dorsalMask*.82);
     }
-    // Crisp livery stripes (dorsal accent spine + angled tactical flank bands)
-    if(z>2.2 && z<8.8 && y>.42 && y<.66 && !isStealth){
-      albedo=mix(albedo,accentLin,smoothstep(.42,.45,y)*smoothstep(.66,.63,y)*.9);
-    }
-    if(z>1.1 && z<4.6 && y>-.05 && y<.34 && x>.75){
-      float st=z-y*.78;
-      if(st>2.55 && st<3.85) albedo=darkLin*1.1;
-      if(st>2.12 && st<2.44) albedo=accentLin;
-    }
-    // Refined aerospace flush panel seams (hairline, NOT harsh black bathroom tiles!)
-    float pz=fract(z*.48+.19)-.5;
-    float py=fract((y+.52)*.9)-.5;
-    panelMask=max(seamAA(pz,.0045,fwZ*.48),seamAA(py,.0055,fwY*.9));
-    // Subtle tile-to-tile tonal variation between adjacent aircraft skin panels
-    float pId=hash21(floor(vec2(z*.48+.19,(y+.52)*.9))+vec2(11.3,4.7));
-    albedo*=.93+.14*pId;
-    roughness=clamp(roughness+(pId-.5)*.08,.06,.95);
-    // Micro-rivet dots near panel seams
-    rivetMask=panelMask*step(.58,fract((z+x)*9.5))*0.35;
-    // Slight bare-metal louver vents behind cockpit shoulders
-    if(z>-.8 && z<1.25 && x>1.25 && y>-.22 && y<.18){
-      float louver=smoothstep(.35,.55,fract((z+y*.45)*7.5));
-      panelMask=max(panelMask,louver*.42);
-      bumpH-=louver*.08;
-    }
-    // Exhaust heat annealing along rear deck near nozzles
-    heatTint=smoothstep(-8.2,-10.35,z)*.65;
+
+    // Sleek swept flank squadron flash (fully anti-aliased parallelogram flowing with canopy sill)
+    float st=z-y*.88;
+    float flankY=bandAA(y,-.02,.32,.045)*smoothstep(.68,.92,x);
+    float flankDark=bandAA(st,2.62,3.72,.04+fwZ)*flankY;
+    float flankAcc=bandAA(st,2.08,2.46,.04+fwZ)*flankY;
+    albedo=mix(albedo,darkLin*1.12,flankDark*.92);
+    albedo=mix(albedo,accentLin,flankAcc*.94);
+
+    // Ultra-delicate radome dielectric ring seam only (no graph-paper hull grid!)
+    float radomeSeam=lineAA(z-radomeCurve,.008,fwZ*1.3);
+    subtleSeam=max(subtleSeam,radomeSeam*.12*detailFade);
+
+    // Smooth exhaust heat-annealing fade along rear aft deck
+    heatTint=smoothstep(-7.6,-10.35,z)*.62;
   } else if(m==6 || m==12){
     uv=vec2(x,z);
-    float edge=x/max(1.,span);
+    float invSpan=1./max(1.,span);
+    float edge=x*invSpan;
+    float aaEdge=max(.004,fwX*invSpan*1.3);
     if(m==6){
-      float band=edge+.022*z;
-      if(edge>.90 || (band>.52 && band<.555)) albedo=darkLin*1.2;
-      if(edge>.94 || (band>.565 && band<.625)) albedo=accentLin;
-      if(edge<.32) albedo*=.90;
-      // Realistic leading-edge wear / subtle chipping
-      wearEdge=smoothstep(.88,.98,edge)*.35;
-    } else if(edge>.46){
-      albedo=accentLin;
+      // Match exact AIRCRAFT_WING_GEOMETRY per jet so markings & hinge line follow real wing sweep!
+      float leB=2.5,leS=-.48,teB=-4.9,teS=.13;
+      if(jetType==1){leB=6.5;leS=-1.22;teB=-8.4;teS=.085;}
+      else if(jetType==2){leB=6.4;leS=-.70;teB=-6.5;teS=.16;}
+      else if(jetType==3){leB=5.0;leS=-.58;teB=-8.6;teS=.30;}
+      else if(jetType==4){leB=1.6;leS=.28;teB=-4.2;teS=.15;}
+      float leZ=leB+leS*x;
+      float teZ=teB+teS*x;
+      float chord=max(.45,leZ-teZ);
+      float cf=clamp((leZ-z)/chord,0.,1.);
+      float fwCf=max(.004,fwZ/chord);
+
+      // Swept aerodynamic wing squadron stripe flowing parallel to true airfoil sweep
+      float stripeSpan=edge+(cf-.5)*.085;
+      float sDark=bandAA(stripeSpan,.52,.555,aaEdge);
+      float sAcc=bandAA(stripeSpan,.565,.625,aaEdge);
+      float tipDark=smoothstep(.905-aaEdge,.925+aaEdge,edge);
+      float tipAcc=smoothstep(.94-aaEdge,.958+aaEdge,edge);
+      albedo=mix(albedo,darkLin*1.18,max(sDark,tipDark)*.9);
+      albedo=mix(albedo,accentLin,max(sAcc,tipAcc)*.94);
+
+      // Single ultra-subtle trailing-edge control-surface hinge line (fades smoothly at distance!)
+      float hingeMask=smoothstep(.20,.28,edge)*(1.-smoothstep(.88,.94,edge));
+      float hingeLine=lineAA(cf-.78,.006,fwCf*1.25)*hingeMask;
+      subtleSeam=max(subtleSeam,hingeLine*.11*detailFade);
+
+      // Gentle leading-edge anodized sheen polish (no chipped green boxes)
+      float leSheen=smoothstep(.09,.0,cf)*(1.-smoothstep(.0,.06,edge));
+      roughness=mix(roughness,.22,leSheen*.45);
+      metallic=mix(metallic,.38,leSheen*.35);
+    } else {
+      // Smooth feathered horizontal stabilator tip accent
+      float tailAcc=smoothstep(.46-aaEdge*2.,.56+aaEdge*2.,edge);
+      albedo=mix(albedo,accentLin,tailAcc*.9);
     }
-    float px=fract(x*.42+.11)-.5;
-    float pz=fract((z+x*.2)*.52)-.5;
-    panelMask=max(seamAA(px,.0045,fwX*.42),seamAA(pz,.005,fwZ*.52));
-    float wId=hash21(floor(vec2(x*.42+.11,(z+x*.2)*.52))+vec2(3.1,9.7));
-    albedo*=.94+.12*wId;
-    roughness=clamp(roughness+(wId-.5)*.07,.1,.9);
   } else if(m==7){
     uv=vec2(z,y);
-    albedo=mix(darkLin*1.35,paintLin*.86,.35);
+    albedo=mix(darkLin*1.32,paintLin*.88,.42);
     float slope=jetType==3?.08:.14;
-    if(y>3.1+slope*(z+9.)) albedo=accentLin;
-    if(y>3.68+slope*(z+9.)) albedo=darkLin*1.2;
-    // Crisp white squadron chevron / fin badge
+    float aaY=max(.012,fwY*1.4);
+    float finCapAcc=smoothstep(3.05+slope*(z+9.)-aaY,3.15+slope*(z+9.)+aaY,y);
+    float finCapDark=smoothstep(3.64+slope*(z+9.)-aaY,3.74+slope*(z+9.)+aaY,y);
+    albedo=mix(albedo,accentLin,finCapAcc*.94);
+    albedo=mix(albedo,darkLin*1.18,finCapDark*.92);
+
+    // Smooth anti-aliased squadron chevron with softly tapered ends (no clipped box edges!)
     float chev=y-.44*abs(z+7.6);
-    if(abs(z+7.6)<1.15 && (abs(chev-2.28)<.12 || abs(chev-1.88)<.095)){
-      albedo=vec3(.88,.89,.9);
-    }
-    panelMask=seamAA(fract((z+9.)*.55)-.5,.006,fwZ*.55);
+    float chevEnds=1.-smoothstep(.78,1.18,abs(z+7.6));
+    float chevA=lineAA(chev-2.28,.085,aaY)*chevEnds;
+    float chevB=lineAA(chev-1.88,.065,aaY)*chevEnds;
+    albedo=mix(albedo,vec3(.88,.89,.91),clamp(max(chevA,chevB),0.,1.)*.92);
+
+    // Ultra-soft rudder hinge line parallel to trailing edge (distance-faded)
+    float rudderLine=lineAA(z+9.05,.012,fwZ*1.4)*smoothstep(.95,1.25,y);
+    subtleSeam=max(subtleSeam,rudderLine*.10*detailFade);
   } else if(m==1){
     albedo=darkLin*1.15;
-    roughness=.55;
-    metallic=.22;
+    roughness=.50;
+    metallic=.24;
+    clearcoat=.12;
   } else if(m==3){
     albedo=vec3(.008,.010,.015);
     roughness=.85;
     metallic=.05;
+    clearcoat=0.;
   } else if(m==4){
-    albedo=vec3(.38,.43,.48);
-    metallic=.82;
-    roughness=.26;
+    albedo=vec3(.40,.44,.49);
+    metallic=.86;
+    roughness=.24;
+    clearcoat=.2;
   } else if(m==8){
     albedo=darkLin*1.4;
-    metallic=.3;
-    roughness=.42;
+    metallic=.34;
+    roughness=.36;
+    clearcoat=.25;
   } else if(m==10){
-    // Brushed titanium exhaust nozzle with scallop petal seams & heat bluing/straw annealing
+    // Silky brushed longitudinal titanium exhaust nozzle with smooth heat-temper iridescence
     float angle=atan(P.y+.15,P.x);
-    float petals=18.;
-    float petalSeam=seamAA(fract(angle*petals/(2.*PI))-.5,.025,.04);
-    float brush=vnoise(vec2(z*38.,angle*22.))-.5;
-    float grad=smoothstep(-10.5,-8.8,z);
-    albedo=mix(vec3(.11,.12,.14),titaniumLin,grad);
-    albedo*=.9+.18*brush-.22*petalSeam;
-    // Realistic iridescent exhaust heat-temper tint (straw -> blue -> bronze)
-    vec3 blueTint=vec3(.22,.28,.55);
-    vec3 strawTint=vec3(.58,.44,.26);
-    float heatMask=smoothstep(-9.2,-10.3,z);
-    albedo=mix(albedo,mix(strawTint,blueTint,smoothstep(-9.6,-10.3,z)),heatMask*.48);
-    metallic=.92;
-    roughness=.22+.18*petalSeam+.12*(1.-grad);
-    bumpH-=petalSeam*.12;
+    float fluteWave=.5+.5*cos(angle*18.);
+    float brush=vnoise(vec2(z*10.,angle*26.))-.5;
+    float grad=smoothstep(-10.6,-8.8,z);
+    albedo=mix(vec3(.12,.13,.15),titaniumLin,grad);
+    albedo*=.94+.12*brush;
+    // Ultra-soft petal shading faded cleanly with distance (no zebra bands!)
+    albedo*=1.-.08*(1.-fluteWave)*detailFade;
+    // Smooth iridescent heat annealing (bronze -> straw -> titanium blue)
+    vec3 blueTint=vec3(.24,.32,.60);
+    vec3 strawTint=vec3(.60,.45,.26);
+    float heatMask=smoothstep(-9.1,-10.35,z);
+    albedo=mix(albedo,mix(strawTint,blueTint,smoothstep(-9.55,-10.35,z)),heatMask*.52);
+    metallic=.94;
+    roughness=.22+.12*(1.-grad)+.04*(1.-fluteWave)*detailFade;
+    clearcoat=.18;
+    bumpH+=brush*.015*detailFade;
   }
 
-  // Subtle aerospace peeling paint / weathered primer & bare-metal micro-scratches
-  float chipNoise=vnoise(uv*2.6+vec2(4.1,1.7))*vnoise(uv*11.5);
-  float chipMask=smoothstep(.44,.52,chipNoise)*(wearEdge+panelMask*.45);
-  albedo=mix(albedo,primerLin*.95,clamp(chipMask*.42,0.,1.));
-  metallic=mix(metallic,.65,clamp(chipMask*.5,0.,1.));
-
-  // Subtle heat darkening on aft deck
+  // Smooth exhaust heat darkening along rear deck
   if(heatTint>0.){
-    albedo=mix(albedo,vec3(.14,.11,.10),heatTint*.55);
-    roughness=mix(roughness,.48,heatTint*.4);
+    albedo=mix(albedo,vec3(.14,.11,.10),heatTint*.50);
+    roughness=mix(roughness,.46,heatTint*.35);
+    clearcoat=mix(clearcoat,.10,heatTint*.4);
   }
 
-  // Subtle micro-grain & hairline flush panel bevel darkening (clean aerospace look!)
-  float microGrain=vnoise(uv*46.)-.5;
-  albedo*=(1.+.032*microGrain-.16*panelMask-.08*rivetMask);
-  bumpH-=(panelMask*.06+rivetMask*.03+microGrain*.012);
+  // Silky satin skin sheen & ultra-subtle directional airflow modulation (zero grid darkening!)
+  if(m==0 || m==6 || m==7 || m==12){
+    albedo*=(1.+.028*flowStreak+.018*satinVariation+.014*microFlake-subtleSeam);
+    roughness=clamp(roughness+.035*flowStreak+.025*satinVariation,.08,.92);
+    bumpH+=(flowStreak*.008+microFlake*.006)*detailFade;
+  }
 
   // Compute remaining derivatives UNCONDITIONALLY before any discard or early return!
   float dhdx=dFdx(bumpH);
@@ -1495,7 +1567,7 @@ void main(){
     float stretch=mix(.18,1.58,clamp(boost,0.,1.5));
     float distBack=max(0.,anchor-z)/max(.2,stretch);
     float axial=exp(-distBack*distBack*.065)*smoothstep(-.05,.38,distBack+.12);
-    float radial=pow(clamp(abs(dot(N,V)),0.,1.),1.25);
+    float radial=pow(max(0.,abs(dot(N,V))),1.25);
     // Supersonic Mach shock diamond modulation
     float diamond=pow(max(0.,cos((distBack-.42)*5.4-clock*14.)),6.);
     float coreBoost=smoothstep(0.,4.2,4.2-distBack);
@@ -1515,19 +1587,19 @@ void main(){
     float intensity=axial*radial*plumeOn*(.85+boost*.95);
     vec3 outCol=pCol*intensity;
     if(hdr<=.5){
-      outCol=pow(aces(outCol*.72),vec3(1./2.2));
+      outCol=pow(max(vec3(0.),aces(outCol*.72)),vec3(1./2.2));
     }
     float alpha=clamp(intensity*.82,0.,1.);
     color=vec4(outCol,alpha);
     return;
   }
 
-  // Tangent-free derivative bump-to-normal perturbation
+  // Ultra-gentle tangent-free surface normal micro-variation (zero 2x2 blocky seam spikes!)
   vec3 bumpN=N;
   vec3 surfGrad=cross(dPdy,N)*dhdx+cross(N,dPdx)*dhdy;
   float detArea=dot(dPdx,cross(dPdy,N));
   if(abs(detArea)>1e-8 && m!=2 && m!=9 && m!=5){
-    bumpN=normalize(N-sign(detArea)*surfGrad*.22);
+    bumpN=normalize(N-sign(detArea)*surfGrad*.065);
   }
 
   // Environment / lighting setup calibrated per atmosphere preset + Hangar studio
@@ -1578,12 +1650,16 @@ void main(){
     envIntensity=1.05;
   }
 
-  // Cook-Torrance specular + energy-conserving diffuse
+  // Cook-Torrance specular + subtle satin aerospace clearcoat lobe
   vec3 F0=mix(vec3(.04),albedo,metallic);
   vec3 F=F_Schlick(VdotH,F0);
   float D=D_GGX(NdotH,roughness);
   float G=G_Smith(NdotV,NdotL,roughness);
   vec3 specular=(D*G*F)/max(1e-4,4.*NdotV*NdotL+.001);
+  // Second tight clearcoat reflection lobe for realistic painted aircraft curves
+  float coatD=D_GGX(NdotH,max(.11,roughness*.42));
+  float coatG=G_Smith(NdotV,NdotL,.18);
+  vec3 coatSpec=vec3(.04)*(coatD*coatG)/max(1e-4,4.*NdotV*NdotL+.001)*clearcoat;
   vec3 kD=(vec3(1.)-F)*(1.-metallic);
   vec3 diffuse=kD*albedo/PI;
 
@@ -1594,12 +1670,14 @@ void main(){
   float oneMinusNV=clamp(1.-NdotV,0.,1.);
   vec3 Fenv=F0+(max(vec3(1.-roughness),F0)-F0)*pow(oneMinusNV,5.);
 
-  vec3 lit=(diffuse*sunColor*NdotL+specular*sunColor*NdotL);
-  lit+=(diffuse*hemi*1.35+envRefl*Fenv*(1.-roughness*.55))*envIntensity;
+  vec3 lit=(diffuse*sunColor*NdotL+(specular+coatSpec)*sunColor*NdotL);
+  lit+=(diffuse*hemi*1.38+envRefl*Fenv*(1.-roughness*.52))*envIntensity;
 
-  // Subtle wing-root & underside contact AO
-  if(m==6 || m==12) lit*=.74+.26*smoothstep(1.2,4.1,x);
-  if(m==0) lit*=1.-.18*smoothstep(.9,2.1,x)*(1.-smoothstep(.15,.85,abs(y)));
+  // Smooth continuous cross-material contact AO (no sudden darkening step at wing/body join!)
+  float rb=(x-1.95)/1.15;
+  float bodyRootBand=exp(-rb*rb)*(1.-smoothstep(.12,.95,abs(y+.18)))*smoothstep(-7.5,-2.5,z)*(1.-smoothstep(2.8,5.8,z));
+  float bellyAO=.88+.12*smoothstep(-.9,.25,y);
+  lit*=(1.-.16*bodyRootBand)*bellyAO;
 
   // Atmospheric Fresnel grazing rim light
   float rim=pow(oneMinusNV,3.2);
@@ -1617,7 +1695,7 @@ void main(){
     interior+=vec3(.04,.24,.32)*hudGlow*(.65+.25*studio);
     lit=mix(interior,reflCol*mix(vec3(1.),glassTint,isStealth?.72:.28),.22+glassFres*.78);
     // Razor sharp sun specular highlight on canopy dome
-    lit+=sunColor*(pow(NdotH,180.)*2.4+pow(NdotH,28.)*.22);
+    lit+=sunColor*(pow(max(0.,NdotH),180.)*2.4+pow(max(0.,NdotH),28.)*.22);
     lit+=rim*rimColor*.25;
   }
 
@@ -1637,6 +1715,6 @@ void main(){
   }
 
   // HDR switch: output linear radiance when hdr > 0.5, else inline ACES + sRGB encode!
-  vec3 finalCol=hdr>.5?lit:pow(aces(lit*.92),vec3(1./2.2));
+  vec3 finalCol=hdr>.5?lit:pow(max(vec3(0.),aces(lit*.92)),vec3(1./2.2));
   color=vec4(finalCol,1.);
 }`;
