@@ -7,7 +7,7 @@ import { pineFragment, pineVertex, sceneryFragment, sceneryVertex } from './scen
 import { rescueMesh } from './rescue';
 import { finishFor } from './livery';
 import { airframe, airframePlumeStart, jetFragment, jetVertex } from './airframe';
-import { STL_TEST_PLANE_ID, STL_TEST_URL, parseStlJet } from './stl-jet';
+import { JET_MODEL_METAS, parseLojModel } from './jet-models';
 import {
   SHADER_ATMOSPHERE_GLSL,
   SHADER_NOISE_GLSL,
@@ -1472,7 +1472,8 @@ interface BufferHandle {
   vao: WebGLVertexArrayObject;
   count: number;
   plumeStart?: number;
-  isStl?: boolean;
+  isModel?: boolean;
+  doubleSided?: boolean;
 }
 
 interface SurfaceHandle {
@@ -1753,7 +1754,7 @@ void main() {}`;
       return { vao, count: data.length / 7, plumeStart };
     });
 
-    this.loadStlTestJet();
+    this.loadJetModels();
 
     this.structures = new Map([
       ['radar', this.buffer(buildStructurePoints('radar'))],
@@ -2915,38 +2916,41 @@ void main() {}`;
     }
   }
 
-  private loadStlTestJet(): void {
+  private loadJetModels(): void {
     if (typeof fetch !== 'function') return;
-    fetch(STL_TEST_URL)
-      .then((res) => {
-        if (!res.ok) throw new Error(`STL fetch failed: ${res.status}`);
-        return res.arrayBuffer();
-      })
-      .then((buf) => {
-        if (this.disposed) return;
-        const built = parseStlJet(buf);
-        const gl = this.gl;
-        if (this.disposed || gl.isContextLost()) return;
-        const vao = this.trackVao();
-        const vbo = this.trackBuffer();
-        gl.bindVertexArray(vao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-        gl.bufferData(gl.ARRAY_BUFFER, built.data, gl.STATIC_DRAW);
-        for (const [slot, width, offset] of [[0, 3, 0], [1, 3, 12], [2, 1, 24]]) {
-          gl.enableVertexAttribArray(slot);
-          gl.vertexAttribPointer(slot, width, gl.FLOAT, false, 28, offset);
-        }
-        gl.bindVertexArray(null);
-        this.models[STL_TEST_PLANE_ID] = {
-          vao,
-          count: built.data.length / 7,
-          plumeStart: built.plumeStart,
-          isStl: true,
-        };
-      })
-      .catch(() => {
-        // Keep procedural fallback airframe if STL file is unavailable (e.g. offline single-file build).
-      });
+    for (const meta of JET_MODEL_METAS) {
+      fetch(meta.url)
+        .then((res) => {
+          if (!res.ok) throw new Error(`Model fetch failed (${meta.id}): ${res.status}`);
+          return res.arrayBuffer();
+        })
+        .then((buf) => {
+          if (this.disposed) return;
+          const parsed = parseLojModel(buf);
+          const gl = this.gl;
+          if (this.disposed || gl.isContextLost()) return;
+          const vao = this.trackVao();
+          const vbo = this.trackBuffer();
+          gl.bindVertexArray(vao);
+          gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+          gl.bufferData(gl.ARRAY_BUFFER, parsed.data, gl.STATIC_DRAW);
+          for (const [slot, width, offset] of [[0, 3, 0], [1, 3, 12], [2, 1, 24]]) {
+            gl.enableVertexAttribArray(slot);
+            gl.vertexAttribPointer(slot, width, gl.FLOAT, false, 28, offset);
+          }
+          gl.bindVertexArray(null);
+          this.models[meta.id] = {
+            vao,
+            count: parsed.data.length / 7,
+            plumeStart: parsed.plumeStart,
+            isModel: true,
+            doubleSided: parsed.doubleSided,
+          };
+        })
+        .catch(() => {
+          // Keep procedural fallback airframe if model file is unavailable (e.g. offline single-file build).
+        });
+    }
   }
 
   private drawJets(camera: CameraState, state: RenderState, time: number, objects: RenderObject[]) {
@@ -2986,15 +2990,24 @@ void main() {}`;
       this.uniform(jet, 'cloaked', Number(Boolean(obj.cloaked)));
 
       const model = this.models[spec.id];
+      const meta = JET_MODEL_METAS[spec.id];
       const plumeStart = model.plumeStart ?? model.count;
       const plumeCount = model.count - plumeStart;
-      this.uniform(jet, 'isStl', Number(Boolean(model.isStl)));
+      this.uniform(jet, 'isModel', Number(Boolean(model.isModel)));
+      this.uniform(jet, 'radomeZ', meta ? meta.radomeZ : 10.55);
+      this.uniform(jet, 'nozzleZ', meta ? meta.nozzleZ : -11.35);
+      this.uniform(jet, 'stealthGlass', Number(Boolean(meta?.isStealthGlass)));
+      if (model.isModel && meta) this.uniform(jet, 'span', meta.span);
       gl.bindVertexArray(model.vao);
 
-      // Opaque airframe pass (airframe uses RH outward winding; clip space flips frontFace to CW)
+      // Opaque airframe pass (procedural airframes use CW front-face; double-sided LOJ1 models disable culling)
       const opaqueBlend = Boolean(obj.cloaked) || (obj.opacity !== undefined && obj.opacity < 0.99);
-      gl.enable(gl.CULL_FACE);
-      gl.frontFace(gl.CW);
+      if (model.doubleSided) {
+        gl.disable(gl.CULL_FACE);
+      } else {
+        gl.enable(gl.CULL_FACE);
+        gl.frontFace(gl.CW);
+      }
       gl.depthMask(!opaqueBlend);
       if (opaqueBlend) {
         gl.enable(gl.BLEND);
