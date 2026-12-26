@@ -7,6 +7,7 @@ import { pineFragment, pineVertex, sceneryFragment, sceneryVertex } from './scen
 import { rescueMesh } from './rescue';
 import { finishFor } from './livery';
 import { airframe, airframePlumeStart, jetFragment, jetVertex } from './airframe';
+import { STL_TEST_PLANE_ID, STL_TEST_URL, parseStlJet } from './stl-jet';
 import {
   SHADER_ATMOSPHERE_GLSL,
   SHADER_NOISE_GLSL,
@@ -1471,6 +1472,7 @@ interface BufferHandle {
   vao: WebGLVertexArrayObject;
   count: number;
   plumeStart?: number;
+  isStl?: boolean;
 }
 
 interface SurfaceHandle {
@@ -1588,6 +1590,7 @@ export class Renderer {
   private ownedTextures: WebGLTexture[] = [];
   private ownedFbos: WebGLFramebuffer[] = [];
   private ownedSamplers: WebGLSampler[] = [];
+  private disposed = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -1750,6 +1753,8 @@ void main() {}`;
       return { vao, count: data.length / 7, plumeStart };
     });
 
+    this.loadStlTestJet();
+
     this.structures = new Map([
       ['radar', this.buffer(buildStructurePoints('radar'))],
       ['aa', this.buffer(buildStructurePoints('aa'))],
@@ -1843,6 +1848,7 @@ void main() {}`;
   }
 
   dispose(): void {
+    this.disposed = true;
     const gl = this.gl;
     this.destroyRenderTargets();
     for (const entry of this.elevations.values()) gl.deleteTexture(entry.texture);
@@ -2909,6 +2915,40 @@ void main() {}`;
     }
   }
 
+  private loadStlTestJet(): void {
+    if (typeof fetch !== 'function') return;
+    fetch(STL_TEST_URL)
+      .then((res) => {
+        if (!res.ok) throw new Error(`STL fetch failed: ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((buf) => {
+        if (this.disposed) return;
+        const built = parseStlJet(buf);
+        const gl = this.gl;
+        if (this.disposed || gl.isContextLost()) return;
+        const vao = this.trackVao();
+        const vbo = this.trackBuffer();
+        gl.bindVertexArray(vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+        gl.bufferData(gl.ARRAY_BUFFER, built.data, gl.STATIC_DRAW);
+        for (const [slot, width, offset] of [[0, 3, 0], [1, 3, 12], [2, 1, 24]]) {
+          gl.enableVertexAttribArray(slot);
+          gl.vertexAttribPointer(slot, width, gl.FLOAT, false, 28, offset);
+        }
+        gl.bindVertexArray(null);
+        this.models[STL_TEST_PLANE_ID] = {
+          vao,
+          count: built.data.length / 7,
+          plumeStart: built.plumeStart,
+          isStl: true,
+        };
+      })
+      .catch(() => {
+        // Keep procedural fallback airframe if STL file is unavailable (e.g. offline single-file build).
+      });
+  }
+
   private drawJets(camera: CameraState, state: RenderState, time: number, objects: RenderObject[]) {
     const { gl, jet } = this;
     this.setup(jet, camera, state, time);
@@ -2948,6 +2988,7 @@ void main() {}`;
       const model = this.models[spec.id];
       const plumeStart = model.plumeStart ?? model.count;
       const plumeCount = model.count - plumeStart;
+      this.uniform(jet, 'isStl', Number(Boolean(model.isStl)));
       gl.bindVertexArray(model.vao);
 
       // Opaque airframe pass (airframe uses RH outward winding; clip space flips frontFace to CW)

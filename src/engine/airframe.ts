@@ -3,7 +3,7 @@ import type { Vec3 } from './types';
 
 // Local coordinates are shared with the contrail anchors (+X starboard, +Y up, +Z nose forward).
 // Every vertex stores [px, py, pz, nx, ny, nz, finish] (stride 28 bytes / 7 floats).
-enum Finish {
+export enum Finish {
   Skin = 0,
   Graphite = 1,
   Glass = 2,
@@ -1301,7 +1301,7 @@ in vec3 normal,local,viewDir,worldPos;
 flat in float material;
 out vec4 color;
 uniform vec3 paint,accent,lightDir;
-uniform float span,night,boost,clock,opacity,studio,cloaked,hdr;
+uniform float span,night,boost,clock,opacity,studio,cloaked,hdr,isStl;
 uniform int atmo,jetType;
 
 const float PI=3.14159265;
@@ -1388,11 +1388,12 @@ void main(){
   float bumpH=0.;
   float heatTint=0.;
 
-  bool isStealth=(jetType==3);
+  bool isStealth=(jetType==3 || isStl>.5);
+  bool stlJet=(isStl>.5);
   if(isStealth){
-    roughness=.42; // sleek satin-matte RAM composite skin
-    metallic=.10;
-    clearcoat=.18;
+    roughness=stlJet?.36:.42; // sleek satin-matte F-22 RAM metallic composite skin
+    metallic=stlJet?.28:.10;
+    clearcoat=stlJet?.32:.18;
   }
 
   // Ultra-smooth continuous aerospace composite skin (zero boxy grids, zero checkerboard tiles!)
@@ -1400,51 +1401,158 @@ void main(){
   float satinVariation=vnoise(vec2(z*.9,x*.9+y*1.2))-.5;
   float microFlake=vnoise(uv*28.)-.5;
 
-  if(m==0){
-    // Smooth anti-aliased dielectric nose radome cone sloping softly aft
-    float radomeZ=jetType==4?11.0:10.55;
-    float radomeCurve=radomeZ-abs(y+.18)*.42-x*.28;
-    float radomeMask=smoothstep(radomeCurve-fwZ*1.8,radomeCurve+fwZ*1.8,z);
-    vec3 radomeCol=mix(darkLin*1.7,vec3(.068,.078,.096),isStealth?.42:.82);
-    albedo=mix(albedo,radomeCol,radomeMask);
-    roughness=mix(roughness,.54,radomeMask);
-    metallic=mix(metallic,.05,radomeMask);
-    clearcoat=mix(clearcoat,.12,radomeMask);
-
-    // Delicate feathered anti-glare strip ahead of windscreen
-    float agMask=smoothstep(6.0,6.6,z)*(1.-smoothstep(radomeCurve-.25,radomeCurve+.08,z))
-      *smoothstep(.58-fwY*2.,.72+fwY*2.,y+(z-6.8)*.16)
-      *(1.-smoothstep(.45,.72,x));
-    albedo=mix(albedo,darkLin*1.25,agMask*.82);
-    roughness=mix(roughness,.60,agMask*.75);
-    clearcoat=mix(clearcoat,.08,agMask*.75);
-
-    // Smooth tapered dorsal spine accent spline (soft feathered nose/tail ends, no hard rectangle!)
-    if(!isStealth){
-      float dorsalMask=bandAA(z,1.8,8.4,1.15)*bandAA(y,.44,.70,.055)*(1.-smoothstep(.35,.78,x));
-      albedo=mix(albedo,accentLin,dorsalMask*.82);
+  // Smooth per-pixel canopy mask for the STL F-22 so the gold dome & dark sill rim have zero STL triangle jaggies
+  bool isStlGlass=false;
+  bool isStlRim=false;
+  if(stlJet && (m==0 || m==1 || m==2)){
+    float cz=(z-5.6)/3.6;
+    float cxN=x/0.78;
+    // Slight teardrop pinch forward & aft matching the STL bubble canopy footprint
+    float widthAtZ=sqrt(max(0.,1.-cz*cz))*(cz>.15?1.-.22*(cz-.15):1.-.10*max(0.,-cz));
+    float dEdge=(cxN-widthAtZ);
+    float dY=y-(.88+.14*smoothstep(6.2,8.8,z));
+    if(z>1.8 && z<9.6 && x<1.02 && y>.66){
+      float glassZone=smoothstep(.04,-.02,dEdge)*smoothstep(.06,.16,dY)*(1.-smoothstep(8.95,9.32,z))*smoothstep(2.05,2.45,z);
+      float rimZone=smoothstep(.16,.06,dEdge)*smoothstep(-.01,.06,dY)*(1.-smoothstep(9.08,9.48,z))*smoothstep(1.9,2.25,z);
+      if(glassZone>.5) isStlGlass=true;
+      else if(rimZone>.5) isStlRim=true;
+      else if(m==2) m=0; // revert stray outer STL triangles back to smooth Skin
+    } else if(m==2){
+      m=0;
     }
+  }
+  if(isStlRim){
+    m=1; // crisp dark rubberized canopy sill gasket
+  }
+  if(isStlGlass){
+    m=2;
+  }
 
-    // Sleek swept flank squadron flash (fully anti-aliased parallelogram flowing with canopy sill)
-    float st=z-y*.88;
-    float flankY=bandAA(y,-.02,.32,.045)*smoothstep(.68,.92,x);
-    float flankDark=bandAA(st,2.62,3.72,.04+fwZ)*flankY;
-    float flankAcc=bandAA(st,2.08,2.46,.04+fwZ)*flankY;
-    albedo=mix(albedo,darkLin*1.12,flankDark*.92);
-    albedo=mix(albedo,accentLin,flankAcc*.94);
+  if(m==0){
+    if(stlJet){
+      // Authentic F-22 Raptor dielectric stealth radome cone sloping aft with crisp RAM seam
+      float radomeCurve=9.35-abs(y+.05)*.62-x*.48;
+      float radomeMask=smoothstep(radomeCurve-fwZ*1.6,radomeCurve+fwZ*1.6,z);
+      vec3 radomeCol=mix(paintLin*.58,vec3(.13,.15,.18),.72);
+      albedo=mix(albedo,radomeCol,radomeMask);
+      roughness=mix(roughness,.50,radomeMask);
+      metallic=mix(metallic,.06,radomeMask);
+      clearcoat=mix(clearcoat,.16,radomeMask);
 
-    // Ultra-delicate radome dielectric ring seam only (no graph-paper hull grid!)
-    float radomeSeam=lineAA(z-radomeCurve,.008,fwZ*1.3);
-    subtleSeam=max(subtleSeam,radomeSeam*.12*detailFade);
+      // Two-tone stealth RAM camouflage blotch & crisp lighter edge tape along chines
+      float camoN=vnoise(vec2(z*.22+1.7,x*.30+y*.12));
+      float camoMask=smoothstep(.44,.58,camoN)*(1.-radomeMask);
+      vec3 camoDark=paintLin*.64;
+      albedo=mix(albedo,camoDark,camoMask*.55);
+      // Slight stealth metallic sheen contrast between Have Glass RAM zones
+      metallic=mix(metallic,.42,camoMask*.38);
+      roughness=mix(roughness,.30,camoMask*.28);
 
-    // Smooth exhaust heat-annealing fade along rear aft deck
-    heatTint=smoothstep(-7.6,-10.35,z)*.62;
+      // Subtle lighter stealth edge RAM tape along outer fuselage intake chine & dorsal spine
+      float chineTape=bandAA(x,2.52,2.74,.03+fwX)*bandAA(z,-11.8,5.6,.12+fwZ)*smoothstep(-.35,.45,y);
+      albedo=mix(albedo,mix(paintLin*1.28,vec3(.42,.45,.49),.52),chineTape*.58);
+
+      // Subtle low-vis tactical squadron accent stripe along upper shoulder (richer saturation against stealth grey)
+      float shoulderBand=bandAA(z+y*.35,1.2,2.4,.08+fwZ)*bandAA(x,1.25,2.55,.04+fwX)*smoothstep(.1,.6,y);
+      albedo=mix(albedo,accentLin*.78,shoulderBand*.72);
+
+      // Subtle stealth access panels + crisp dielectric radome seam + internal weapons bay (distance-faded)
+      float radomeSeam=lineAA(z-radomeCurve,.012,fwZ*1.3);
+      float bayL=lineAA(x-1.22,.010,fwX*1.3)*bandAA(z,-5.5,2.8,.08+fwZ)*smoothstep(.15,-.2,y);
+      float bayC=lineAA(x-.04,.010,fwX*1.3)*bandAA(z,-5.5,2.8,.08+fwZ)*smoothstep(.15,-.2,y);
+      float dorsalRefuel=lineAA(abs(z-1.1)-.42,.010,fwZ*1.3)*bandAA(x,0.,.36,.02+fwX)*smoothstep(.45,.9,y);
+      float midPanel=lineAA(z+2.2,.010,fwZ*1.3)*bandAA(x,0.3,2.3,.05+fwX)*smoothstep(.05,.45,y);
+      subtleSeam=max(subtleSeam,max(radomeSeam*.26,max(max(bayL,bayC)*.22,midPanel*.14)+dorsalRefuel*.20)*detailFade);
+
+      // Rear deck titanium exhaust heat-annealing fade
+      heatTint=smoothstep(-9.2,-12.6,z)*.68;
+    } else {
+      // Smooth anti-aliased dielectric nose radome cone sloping softly aft
+      float radomeZ=jetType==4?11.0:10.55;
+      float radomeCurve=radomeZ-abs(y+.18)*.42-x*.28;
+      float radomeMask=smoothstep(radomeCurve-fwZ*1.8,radomeCurve+fwZ*1.8,z);
+      vec3 radomeCol=mix(darkLin*1.7,vec3(.068,.078,.096),isStealth?.42:.82);
+      albedo=mix(albedo,radomeCol,radomeMask);
+      roughness=mix(roughness,.54,radomeMask);
+      metallic=mix(metallic,.05,radomeMask);
+      clearcoat=mix(clearcoat,.12,radomeMask);
+
+      // Delicate feathered anti-glare strip ahead of windscreen
+      float agMask=smoothstep(6.0,6.6,z)*(1.-smoothstep(radomeCurve-.25,radomeCurve+.08,z))
+        *smoothstep(.58-fwY*2.,.72+fwY*2.,y+(z-6.8)*.16)
+        *(1.-smoothstep(.45,.72,x));
+      albedo=mix(albedo,darkLin*1.25,agMask*.82);
+      roughness=mix(roughness,.60,agMask*.75);
+      clearcoat=mix(clearcoat,.08,agMask*.75);
+
+      // Smooth tapered dorsal spine accent spline (soft feathered nose/tail ends, no hard rectangle!)
+      if(!isStealth){
+        float dorsalMask=bandAA(z,1.8,8.4,1.15)*bandAA(y,.44,.70,.055)*(1.-smoothstep(.35,.78,x));
+        albedo=mix(albedo,accentLin,dorsalMask*.82);
+      }
+
+      // Sleek swept flank squadron flash (fully anti-aliased parallelogram flowing with canopy sill)
+      float st=z-y*.88;
+      float flankY=bandAA(y,-.02,.32,.045)*smoothstep(.68,.92,x);
+      float flankDark=bandAA(st,2.62,3.72,.04+fwZ)*flankY;
+      float flankAcc=bandAA(st,2.08,2.46,.04+fwZ)*flankY;
+      albedo=mix(albedo,darkLin*1.12,flankDark*.92);
+      albedo=mix(albedo,accentLin,flankAcc*.94);
+
+      // Ultra-delicate radome dielectric ring seam only (no graph-paper hull grid!)
+      float radomeSeam=lineAA(z-radomeCurve,.008,fwZ*1.3);
+      subtleSeam=max(subtleSeam,radomeSeam*.12*detailFade);
+
+      // Smooth exhaust heat-annealing fade along rear aft deck
+      heatTint=smoothstep(-7.6,-10.35,z)*.62;
+    }
   } else if(m==6 || m==12){
     uv=vec2(x,z);
     float invSpan=1./max(1.,span);
     float edge=x*invSpan;
     float aaEdge=max(.004,fwX*invSpan*1.3);
-    if(m==6){
+    if(stlJet){
+      if(m==6){
+        // Match exact STL F-22 diamond wing edges: LE z = 3.44 - 0.90*x, TE z = -8.57
+        float leZ=3.44-0.90*x;
+        float teZ=-8.57;
+        float chord=max(.45,leZ-teZ);
+        float cf=clamp((leZ-z)/chord,0.,1.);
+        float fwCf=max(.004,fwZ/chord);
+
+        // Two-tone stealth wing RAM composite camouflage + light grey stealth border tape
+        float wCamo=smoothstep(.42,.58,vnoise(vec2(z*.28+3.1,x*.32)));
+        albedo=mix(albedo,paintLin*.66,wCamo*.46);
+        metallic=mix(metallic,.38,wCamo*.3);
+
+        // Authentic F-22 lighter grey RAM tape edging along LE, TE, and wingtip
+        float edgeTape=max(smoothstep(.085,.02,cf),smoothstep(.915,.97,cf));
+        edgeTape=max(edgeTape,smoothstep(.93,1.0,x/9.99));
+        albedo=mix(albedo,mix(paintLin*1.32,vec3(.44,.47,.52),.55),edgeTape*.62);
+
+        // Subtle wingtip livery flash (richer saturation so orange/red accents stay vivid under sunlight)
+        float tipBand=bandAA(x/9.99,.78,.86,aaEdge)*smoothstep(.15,.22,cf)*(1.-smoothstep(.88,.94,cf));
+        albedo=mix(albedo,accentLin*.78,tipBand*.86);
+
+        // Crisp aileron/flaperon & leading-edge flap hinge lines aligned to true sweep
+        float leHinge=lineAA(cf-.16,.008,fwCf*1.2);
+        float teHinge=lineAA(cf-.80,.008,fwCf*1.2);
+        float midSplit=lineAA(x-6.2,.011,fwX*1.3)*smoothstep(.76,.80,cf);
+        subtleSeam=max(subtleSeam,max(max(leHinge,teHinge)*.22,midSplit*.18)*detailFade);
+
+        // Leading-edge titanium erosion strip sheen
+        float leSheen=smoothstep(.06,.0,cf);
+        roughness=mix(roughness,.22,leSheen*.5);
+        metallic=mix(metallic,.55,leSheen*.4);
+      } else {
+        // Horizontal stabilator with stealth RAM border + rich accent stripe
+        float tipAcc=smoothstep(.58,.66,x/6.5)*smoothstep(.90,.82,x/6.5);
+        albedo=mix(albedo,accentLin*.78,tipAcc*.78);
+        float edgeBorder=smoothstep(-10.1,-9.6,z)+smoothstep(-13.8,-14.3,z);
+        albedo=mix(albedo,mix(paintLin*1.25,vec3(.42,.45,.50),.48),clamp(edgeBorder,0.,1.)*.45);
+        metallic=mix(metallic,.34,.25);
+      }
+    } else if(m==6){
       // Match exact AIRCRAFT_WING_GEOMETRY per jet so markings & hinge line follow real wing sweep!
       float leB=2.5,leS=-.48,teB=-4.9,teS=.13;
       if(jetType==1){leB=6.5;leS=-1.22;teB=-8.4;teS=.085;}
@@ -1482,24 +1590,46 @@ void main(){
     }
   } else if(m==7){
     uv=vec2(z,y);
-    albedo=mix(darkLin*1.32,paintLin*.88,.42);
-    float slope=jetType==3?.08:.14;
-    float aaY=max(.012,fwY*1.4);
-    float finCapAcc=smoothstep(3.05+slope*(z+9.)-aaY,3.15+slope*(z+9.)+aaY,y);
-    float finCapDark=smoothstep(3.64+slope*(z+9.)-aaY,3.74+slope*(z+9.)+aaY,y);
-    albedo=mix(albedo,accentLin,finCapAcc*.94);
-    albedo=mix(albedo,darkLin*1.18,finCapDark*.92);
+    if(stlJet){
+      // Authentic F-22 canted twin vertical tail with two-tone RAM camo, fin cap & subtle low-vis markings
+      float fCamo=smoothstep(.40,.62,vnoise(vec2(z*.4+2.1,y*.45)));
+      albedo=mix(paintLin*.88,paintLin*.60,fCamo*.55);
+      metallic=.32;
+      roughness=.34;
+      float aaY=max(.012,fwY*1.4);
+      // Tail cap stripe + accent flash
+      float finCapAcc=bandAA(y,4.35,4.62,aaY);
+      float finCapEdge=smoothstep(4.78-aaY,4.92+aaY,y);
+      albedo=mix(albedo,accentLin,finCapAcc*.85);
+      albedo=mix(albedo,mix(paintLin*1.3,vec3(.44,.47,.52),.5),finCapEdge*.62);
+      // Subtle low-vis tail code diamond/chevron
+      float chev=y-.42*abs(z+9.4);
+      float chevEnds=1.-smoothstep(.65,1.05,abs(z+9.4));
+      float chevA=lineAA(chev-3.1,.065,aaY)*chevEnds;
+      albedo=mix(albedo,vec3(.82,.85,.88),chevA*.55);
+      // Rudder hinge line parallel to trailing edge
+      float rLine=lineAA(z+10.55+(y-2.5)*.32,.012,fwZ*1.4)*smoothstep(1.1,1.4,y);
+      subtleSeam=max(subtleSeam,rLine*.16*detailFade);
+    } else {
+      albedo=mix(darkLin*1.32,paintLin*.88,.42);
+      float slope=jetType==3?.08:.14;
+      float aaY=max(.012,fwY*1.4);
+      float finCapAcc=smoothstep(3.05+slope*(z+9.)-aaY,3.15+slope*(z+9.)+aaY,y);
+      float finCapDark=smoothstep(3.64+slope*(z+9.)-aaY,3.74+slope*(z+9.)+aaY,y);
+      albedo=mix(albedo,accentLin,finCapAcc*.94);
+      albedo=mix(albedo,darkLin*1.18,finCapDark*.92);
 
-    // Smooth anti-aliased squadron chevron with softly tapered ends (no clipped box edges!)
-    float chev=y-.44*abs(z+7.6);
-    float chevEnds=1.-smoothstep(.78,1.18,abs(z+7.6));
-    float chevA=lineAA(chev-2.28,.085,aaY)*chevEnds;
-    float chevB=lineAA(chev-1.88,.065,aaY)*chevEnds;
-    albedo=mix(albedo,vec3(.88,.89,.91),clamp(max(chevA,chevB),0.,1.)*.92);
+      // Smooth anti-aliased squadron chevron with softly tapered ends (no clipped box edges!)
+      float chev=y-.44*abs(z+7.6);
+      float chevEnds=1.-smoothstep(.78,1.18,abs(z+7.6));
+      float chevA=lineAA(chev-2.28,.085,aaY)*chevEnds;
+      float chevB=lineAA(chev-1.88,.065,aaY)*chevEnds;
+      albedo=mix(albedo,vec3(.88,.89,.91),clamp(max(chevA,chevB),0.,1.)*.92);
 
-    // Ultra-soft rudder hinge line parallel to trailing edge (distance-faded)
-    float rudderLine=lineAA(z+9.05,.012,fwZ*1.4)*smoothstep(.95,1.25,y);
-    subtleSeam=max(subtleSeam,rudderLine*.10*detailFade);
+      // Ultra-soft rudder hinge line parallel to trailing edge (distance-faded)
+      float rudderLine=lineAA(z+9.05,.012,fwZ*1.4)*smoothstep(.95,1.25,y);
+      subtleSeam=max(subtleSeam,rudderLine*.10*detailFade);
+    }
   } else if(m==1){
     albedo=darkLin*1.15;
     roughness=.50;
@@ -1523,18 +1653,19 @@ void main(){
   } else if(m==10){
     // Silky brushed longitudinal titanium exhaust nozzle with smooth heat-temper iridescence
     float angle=atan(P.y+.15,P.x);
-    float fluteWave=.5+.5*cos(angle*18.);
+    float fluteWave=.5+.5*cos(angle*(stlJet?28.:18.));
     float brush=vnoise(vec2(z*10.,angle*26.))-.5;
-    float grad=smoothstep(-10.6,-8.8,z);
-    albedo=mix(vec3(.12,.13,.15),titaniumLin,grad);
+    float grad=stlJet?smoothstep(-13.3,-10.2,z):smoothstep(-10.6,-8.8,z);
+    albedo=mix(vec3(.18,.19,.22),titaniumLin*(stlJet?1.18:1.0),grad);
     albedo*=.94+.12*brush;
     // Ultra-soft petal shading faded cleanly with distance (no zebra bands!)
     albedo*=1.-.08*(1.-fluteWave)*detailFade;
     // Smooth iridescent heat annealing (bronze -> straw -> titanium blue)
-    vec3 blueTint=vec3(.24,.32,.60);
-    vec3 strawTint=vec3(.60,.45,.26);
-    float heatMask=smoothstep(-9.1,-10.35,z);
-    albedo=mix(albedo,mix(strawTint,blueTint,smoothstep(-9.55,-10.35,z)),heatMask*.52);
+    vec3 blueTint=vec3(.24,.34,.66);
+    vec3 strawTint=vec3(.66,.48,.28);
+    float heatMask=stlJet?smoothstep(-10.6,-13.1,z):smoothstep(-9.1,-10.35,z);
+    float heatBlue=stlJet?smoothstep(-11.4,-13.1,z):smoothstep(-9.55,-10.35,z);
+    albedo=mix(albedo,mix(strawTint,blueTint,heatBlue),heatMask*.58);
     metallic=.94;
     roughness=.22+.12*(1.-grad)+.04*(1.-fluteWave)*detailFade;
     clearcoat=.18;
@@ -1563,7 +1694,7 @@ void main(){
 
   // Afterburner plume: silky volumetric Gaussian + Mach shock diamonds, ZERO stipple discard!
   if(isPlume){
-    float anchor=jetType==3?-10.65:-11.35;
+    float anchor=stlJet?-13.15:(jetType==3?-10.65:-11.35);
     float stretch=mix(.18,1.58,clamp(boost,0.,1.5));
     float distBack=max(0.,anchor-z)/max(.2,stretch);
     float axial=exp(-distBack*distBack*.065)*smoothstep(-.05,.38,distBack+.12);
@@ -1691,7 +1822,9 @@ void main(){
     float glassFres=pow(oneMinusNV,3.5);
     vec3 interior=vec3(.01,.02,.035);
     // Subtle glowing cyan/emerald cockpit HUD reflection inside windscreen
-    float hudGlow=smoothstep(6.2,7.9,z)*smoothstep(.65,1.2,y)*smoothstep(.52,.0,x);
+    float hudZ=stlJet?smoothstep(6.2,8.4,z):smoothstep(6.2,7.9,z);
+    float hudY=stlJet?smoothstep(1.0,1.75,y):smoothstep(.65,1.2,y);
+    float hudGlow=hudZ*hudY*smoothstep(.52,.0,x);
     interior+=vec3(.04,.24,.32)*hudGlow*(.65+.25*studio);
     lit=mix(interior,reflCol*mix(vec3(1.),glassTint,isStealth?.72:.28),.22+glassFres*.78);
     // Razor sharp sun specular highlight on canopy dome
