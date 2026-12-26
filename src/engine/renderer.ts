@@ -104,6 +104,7 @@ void main() {
 
 const skyFragment = `#version 300 es
 precision highp float;
+precision highp int;
 in vec2 uv;
 out vec4 color;
 uniform vec3 right, up, front;
@@ -128,23 +129,65 @@ in vec3 a, n;
 in float aScorch;
 in vec2 tileOrigin;
 out vec3 world, direction, normal;
-out float vScorch;
+out float vScorch, vRawH;
 uniform vec3 eye, right, up, front;
 uniform vec2 elevationOrigin;
 uniform float aspect, fov, landmark, elevationSpan, elevationTexel, clock;
 uniform int map;
 uniform sampler2D elevation;
 
-vec2 groundSample(vec2 p) {
+vec2 groundSampleRaw(vec2 p) {
   vec2 uv = clamp((p - elevationOrigin + 0.5 * elevationTexel) / elevationSpan, 0.0, 1.0);
   return textureLod(elevation, uv, 0.0).rg;
 }
 
+// Fast 4-tap hardware-accelerated Cubic B-Spline interpolation (Sigg & Hadwiger).
+// All weights are strictly non-negative: eliminates 4m staircase steps, 8m grid creases,
+// and 8-bit RG8 contour terracing with zero overshoot/ringing.
+vec2 groundSampleSmooth(vec2 p) {
+  vec2 texSize = vec2(elevationSpan / elevationTexel);
+  vec2 invSize = vec2(1.0) / texSize;
+  vec2 tc = (p - elevationOrigin) / elevationTexel;
+  vec2 f = fract(tc);
+  vec2 f2 = f * f;
+  vec2 f3 = f2 * f;
+
+  vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) * (1.0 / 6.0);
+  vec2 w1 = (3.0 * f3 - 6.0 * f2 + 4.0) * (1.0 / 6.0);
+  vec2 w2 = (-3.0 * f3 + 3.0 * f2 + 3.0 * f + 1.0) * (1.0 / 6.0);
+  vec2 w3 = f3 * (1.0 / 6.0);
+
+  vec2 s0 = w0 + w1;
+  vec2 s1 = w2 + w3;
+  vec2 t0 = (floor(tc) - 0.5 + w1 / s0) * invSize;
+  vec2 t1 = (floor(tc) + 1.5 + w3 / s1) * invSize;
+
+  vec2 c0 = vec2(0.5) * invSize;
+  vec2 c1 = vec2(1.0) - c0;
+  t0 = clamp(t0, c0, c1);
+  t1 = clamp(t1, c0, c1);
+
+  vec2 a00 = textureLod(elevation, vec2(t0.x, t0.y), 0.0).rg;
+  vec2 a10 = textureLod(elevation, vec2(t1.x, t0.y), 0.0).rg;
+  vec2 a01 = textureLod(elevation, vec2(t0.x, t1.y), 0.0).rg;
+  vec2 a11 = textureLod(elevation, vec2(t1.x, t1.y), 0.0).rg;
+
+  return mix(mix(a00, a10, s1.x), mix(a01, a11, s1.x), s1.y);
+}
+
+vec2 groundSample(vec2 p) {
+  vec2 sm = groundSampleSmooth(p);
+  vec2 raw = groundSampleRaw(p);
+  // Keep blast craters crisp by blending toward raw bilinear inside scorch zones
+  return mix(sm, raw, smoothstep(0.05, 0.30, max(sm.g, raw.g)));
+}
+
+float groundRawHeight(vec2 p) {
+  return groundSample(p).r * ${TERRAIN_HEIGHT}.0;
+}
+
 float groundAt(vec2 p) {
-  vec2 s = groundSample(p);
-  float h = s.r * ${TERRAIN_HEIGHT}.0;
-  float stepped = max(${WATER_LEVEL.toFixed(1)}, floor(h * 0.25 + 0.0001) * 4.0);
-  return mix(stepped, max(${WATER_LEVEL.toFixed(1)}, h), smoothstep(0.02, 0.25, s.g));
+  return max(${WATER_LEVEL.toFixed(1)}, groundRawHeight(p));
 }
 
 float microHash(vec2 p) {
@@ -169,29 +212,41 @@ void main() {
   if (landmark > 0.5) {
     normal = n;
     vScorch = aScorch;
+    vRawH = world.y;
   } else {
     vec2 p = world.xz;
     vec2 s = groundSample(p);
-    float baseY = groundAt(p);
-    float dx = groundAt(p + vec2(12.0, 0.0)) - groundAt(p - vec2(12.0, 0.0));
-    float dz = groundAt(p + vec2(0.0, 12.0)) - groundAt(p - vec2(0.0, 12.0));
-    normal = normalize(vec3(-dx, 24.0, -dz));
+    float rawH = s.r * ${TERRAIN_HEIGHT}.0;
+    float baseY = max(${WATER_LEVEL.toFixed(1)}, rawH);
+    vRawH = rawH;
+
+    // Smooth central-difference normal over 8m half-span for crisp natural mountain ridges
+    float hL = groundRawHeight(p - vec2(8.0, 0.0));
+    float hR = groundRawHeight(p + vec2(8.0, 0.0));
+    float hD = groundRawHeight(p - vec2(0.0, 8.0));
+    float hU = groundRawHeight(p + vec2(0.0, 8.0));
+    // Clamp below water level only on dry-to-dry faces; preserve bank slope into the water
+    float dx = max(${WATER_LEVEL.toFixed(1)} - 0.5, hR) - max(${WATER_LEVEL.toFixed(1)} - 0.5, hL);
+    float dz = max(${WATER_LEVEL.toFixed(1)} - 0.5, hU) - max(${WATER_LEVEL.toFixed(1)} - 0.5, hD);
+    normal = normalize(vec3(-dx, 16.0, -dz));
     vScorch = s.g;
 
     float distCam = length(p - eye.xz);
-    float dispFade = 1.0 - smoothstep(450.0, 1850.0, distCam);
-    if (baseY <= ${WATER_LEVEL.toFixed(1)} + 0.02) {
-      // Animated ocean/river wave vertex displacement
-      float wave = sin(p.x * 0.045 + clock * 1.45) * cos(p.y * 0.038 - clock * 1.15) * 0.42
-                 + sin((p.x + p.y) * 0.095 - clock * 2.1) * 0.18;
-      float shore = smoothstep(4.0, 10.5, s.r * ${TERRAIN_HEIGHT}.0);
-      baseY += wave * (1.0 - shore * 0.65) * dispFade;
+    float dispFade = 1.0 - smoothstep(420.0, 1850.0, distCam);
+    if (rawH <= ${WATER_LEVEL.toFixed(1)} + 0.02) {
+      // Gentle multi-wave ocean/river vertex heave that tapers cleanly to zero at the shoreline
+      float shoreFade = 1.0 - smoothstep(${WATER_LEVEL.toFixed(1)} - 2.6, ${WATER_LEVEL.toFixed(1)} + 0.02, rawH);
+      float wave = sin(p.x * 0.042 + clock * 1.35) * cos(p.y * 0.036 - clock * 1.05) * 0.34
+                 + sin((p.x * 0.78 - p.y * 0.62) * 0.088 - clock * 1.95) * 0.14;
+      baseY += wave * shoreFade * dispFade;
     } else {
-      // Subtle displacement mapping: ridged rock relief + crater rim uplift
+      // Subtle ridged rock crag relief on steep mountain slopes (kept grounded within ~1-2m)
       float slope = 1.0 - max(0.0, normal.y);
-      float ridge = abs(microNoise(p * 0.042) * 2.0 - 1.0);
-      float rockLift = (0.5 - ridge) * 2.2 * smoothstep(0.18, 0.55, slope) * smoothstep(26.0, 75.0, baseY);
-      float rimUplift = smoothstep(0.05, 0.35, s.g) * (1.0 - smoothstep(0.45, 0.92, s.g)) * 1.65;
+      float ridge1 = 1.0 - abs(microNoise(p * 0.038) * 2.0 - 1.0);
+      float ridge2 = 1.0 - abs(microNoise(p * 0.086 + vec2(13.7, 29.1)) * 2.0 - 1.0);
+      float crag = (ridge1 * 0.65 + ridge2 * 0.35 - 0.5) * 2.4;
+      float rockLift = crag * smoothstep(0.18, 0.55, slope) * smoothstep(22.0, 68.0, baseY);
+      float rimUplift = smoothstep(0.05, 0.35, s.g) * (1.0 - smoothstep(0.45, 0.92, s.g)) * 1.45;
       baseY += (rockLift + rimUplift) * dispFade;
     }
     world.y = baseY;
@@ -205,7 +260,7 @@ const surfaceFragment = `#version 300 es
 precision highp float;
 precision highp int;
 in vec3 world, direction, normal;
-in float vScorch;
+in float vScorch, vRawH;
 out vec4 color;
 
 uniform vec3 jet;
@@ -232,14 +287,318 @@ float riverSlopeX(float z) {
        + cos(z * 0.0011) * 202.0 * 0.0011;
 }
 
+// Fast 4-tap Cubic B-Spline elevation lookup for smooth shoreline & optical water depth.
+vec2 elevationSmooth(vec2 p) {
+  vec2 texSize = vec2(elevationSpan / elevationTexel);
+  vec2 invSize = vec2(1.0) / texSize;
+  vec2 tc = (p - elevationOrigin) / elevationTexel;
+  vec2 f = fract(tc);
+  vec2 f2 = f * f;
+  vec2 f3 = f2 * f;
+
+  vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) * (1.0 / 6.0);
+  vec2 w1 = (3.0 * f3 - 6.0 * f2 + 4.0) * (1.0 / 6.0);
+  vec2 w2 = (-3.0 * f3 + 3.0 * f2 + 3.0 * f + 1.0) * (1.0 / 6.0);
+  vec2 w3 = f3 * (1.0 / 6.0);
+
+  vec2 s0 = w0 + w1;
+  vec2 s1 = w2 + w3;
+  vec2 t0 = (floor(tc) - 0.5 + w1 / s0) * invSize;
+  vec2 t1 = (floor(tc) + 1.5 + w3 / s1) * invSize;
+
+  vec2 c0 = vec2(0.5) * invSize;
+  vec2 c1 = vec2(1.0) - c0;
+  t0 = clamp(t0, c0, c1);
+  t1 = clamp(t1, c0, c1);
+
+  vec2 a00 = textureLod(elevation, vec2(t0.x, t0.y), 0.0).rg;
+  vec2 a10 = textureLod(elevation, vec2(t1.x, t0.y), 0.0).rg;
+  vec2 a01 = textureLod(elevation, vec2(t0.x, t1.y), 0.0).rg;
+  vec2 a11 = textureLod(elevation, vec2(t1.x, t1.y), 0.0).rg;
+
+  return mix(mix(a00, a10, s1.x), mix(a01, a11, s1.x), s1.y);
+}
+
+// Compute realistic slope-aligned mountain surface detail:
+// multi-scale ridged rock + vertical rainwater erosion gullies + strata steps.
+float terrainReliefField(vec2 p, float h, vec3 baseN, float slope, float detail) {
+  float macroWarp = fbm2Fast(p * 0.0042);
+  float ridge = ridgedFbm2(p * 0.044 + vec2(macroWarp * 0.9, -macroWarp * 0.7));
+
+  // Contour-projected domain so gullies/scree chutes run vertically down steep mountain flanks!
+  vec2 horiz = baseN.xz;
+  float hLen = length(horiz);
+  vec2 dirSlope = hLen > 0.02 ? horiz / hLen : vec2(1.0, 0.0);
+  vec2 dirContour = vec2(-dirSlope.y, dirSlope.x);
+  float gullyCoord = dot(p, dirContour) * 0.068 + macroWarp * 4.5 + vnoise(p * 0.015) * 1.4;
+  float chute1 = 1.0 - abs(sin(gullyCoord * 2.1 + vnoise(vec2(gullyCoord, h * 0.045)) * 1.6));
+  float chute2 = 1.0 - abs(vnoise(vec2(dot(p, dirContour) * 0.14, h * 0.022)) * 2.0 - 1.0);
+  float gullies = (chute1 * 0.55 + chute2 * 0.45) * smoothstep(0.14, 0.52, slope);
+
+  // Subtle horizontal sedimentary strata relief strongest in Ember Canyon
+  float strataFreq = map == 0 ? 0.24 : 0.11;
+  float strataWarp = macroWarp * 5.2 + ridge * 1.8;
+  float strata = sin(h * strataFreq + strataWarp) * 0.5 + 0.5;
+  float strataStep = pow(strata, 2.2) * smoothstep(0.18, 0.55, slope) * (map == 0 ? 0.85 : 0.22);
+
+  return (ridge * 0.58 - gullies * 0.42 + strataStep * 0.34) * detail;
+}
+
+// Compute dry terrain PBR properties for a point & normal (reused for shoreline wet bed blending).
+void evalTerrainMaterial(
+  vec3 p,
+  vec3 baseNormal,
+  float slope,
+  float dist,
+  float footprint,
+  float detail,
+  float scorch,
+  float isNight,
+  vec3 V,
+  vec3 sunDir,
+  out vec3 outNormal,
+  out vec3 outAlbedo,
+  out float outRoughness,
+  out float outMetallic,
+  out float outCavity,
+  out vec3 outEmission,
+  out vec3 outSss
+) {
+  outNormal = baseNormal;
+  outEmission = vec3(0.0);
+  outSss = vec3(0.0);
+  outMetallic = 0.0;
+  outCavity = 1.0;
+
+  // 2-frequency domain-warped geological variation to break up large faces at 80m..1500m
+  vec2 warpOff = vec2(
+    fbm2Fast(p.xz * 0.0024 + vec2(3.1, -5.7)),
+    fbm2Fast(p.xz * 0.0024 + vec2(-8.3, 2.9))
+  );
+  float macroA = fbm2Fast(p.xz * 0.0038 + warpOff * 1.6);
+  float macroB = fbm2Fast(p.xz * 0.0115 - warpOff * 1.2 + vec2(14.2, -9.8));
+  float stone = fbm2Fast(p.xz * 0.028 + macroA * 1.45);
+  float micro = vnoise(p.xz * 0.16 + vec2(p.y * 0.03, -p.y * 0.02)) - 0.5;
+  float microFade = 1.0 - smoothstep(2.0, 16.0, footprint);
+  float tileVar = mix(0.86, 1.14, macroA * 0.6 + macroB * 0.4);
+
+  // Slope-aligned erosion gully + ridged rock + strata analytical micro-normals
+  float hC = terrainReliefField(p.xz, p.y, baseNormal, slope, detail);
+  float eps = clamp(0.35 + footprint * 0.35, 0.35, 2.5);
+  float hX = terrainReliefField(p.xz + vec2(eps, 0.0), p.y, baseNormal, slope, detail);
+  float hZ = terrainReliefField(p.xz + vec2(0.0, eps), p.y, baseNormal, slope, detail);
+  float bumpStrength = (0.55 + 0.72 * smoothstep(0.14, 0.55, slope)) * detail;
+  vec2 dH = vec2(hC - hX, hC - hZ) / eps;
+  outNormal = normalize(baseNormal + vec3(dH.x, 0.0, dH.y) * bumpStrength * 2.15);
+
+  // Recalculate effective slope with sculpted micro-normal for crisp rock/snow/moss splatting
+  float detSlope = 1.0 - max(0.0, outNormal.y);
+  // Subtle crevice cavity darkening from relief depression
+  outCavity = clamp(0.76 + hC * 0.44, 0.62, 1.08);
+
+  // Vertical rain-streak / gully wear mask
+  vec2 hDir = length(baseNormal.xz) > 0.02 ? normalize(baseNormal.xz) : vec2(1.0, 0.0);
+  float streakCoord = dot(p.xz, vec2(-hDir.y, hDir.x)) * 0.052 + macroA * 3.8;
+  float streak = fbm2Fast(vec2(streakCoord, p.y * 0.012));
+
+  if (map == 0) {
+    // Ember Canyon: stratified iron-oxide terracotta / burnt sienna / sandstone + dark basalt ridges + ochre talus dust
+    float layerPos = p.y * 0.068 + macroA * 3.8 + macroB * 1.4;
+    float fineBand = sin(layerPos * 2.7 + stone * 1.8) * 0.5 + 0.5;
+    float medBand = fbm2Fast(vec2(layerPos * 0.55, dot(p.xz, vec2(0.6, -0.8)) * 0.0028));
+    float ironBand = smoothstep(0.45, 0.85, sin(layerPos * 1.15 - macroB * 2.2) * 0.5 + 0.5);
+
+    vec3 deepRust = vec3(0.28, 0.078, 0.036);
+    vec3 terracotta = vec3(0.64, 0.21, 0.088);
+    vec3 warmSandstone = vec3(0.78, 0.40, 0.19);
+    vec3 paleBuff = vec3(0.68, 0.48, 0.31);
+    vec3 darkBasalt = vec3(0.075, 0.064, 0.066);
+    vec3 ochreDust = vec3(0.56, 0.35, 0.17);
+
+    // Rich horizontal sedimentary rock layering
+    vec3 cliffRock = mix(deepRust, terracotta, medBand);
+    cliffRock = mix(cliffRock, warmSandstone, fineBand * 0.62);
+    cliffRock = mix(cliffRock, paleBuff, smoothstep(0.68, 0.94, medBand) * 0.45);
+    // Iron-oxide dark staining streaks down steep faces
+    cliffRock = mix(cliffRock, deepRust * 0.55, ironBand * smoothstep(0.22, 0.52, detSlope) * 0.42);
+    cliffRock *= 0.82 + 0.32 * streak;
+
+    // Dark volcanic basalt along jagged upper crests & sheer ridges
+    float basaltMask = clamp(
+      smoothstep(0.42, 0.66, detSlope + (stone - 0.5) * 0.22) * smoothstep(95.0, 290.0, p.y)
+      + smoothstep(370.0, 520.0, p.y + (macroA - 0.5) * 90.0) * 0.72,
+      0.0, 1.0
+    );
+
+    // Wind-blown warm ochre desert dust / scree talus accumulating on gentle ledges & canyon floor
+    float ledgeDust = (1.0 - smoothstep(0.06, 0.29, detSlope + (stone - 0.5) * 0.16));
+    float floorDust = 1.0 - smoothstep(14.0, 62.0, p.y + (macroB - 0.5) * 26.0);
+    float dustMask = clamp(max(ledgeDust * 0.78, floorDust * 0.88), 0.0, 1.0);
+
+    outAlbedo = mix(cliffRock, darkBasalt, basaltMask * 0.78);
+    outAlbedo = mix(outAlbedo, mix(ochreDust, vec3(0.44, 0.24, 0.12), macroB), dustMask);
+    outRoughness = mix(mix(0.76, 0.90, dustMask), 0.68, basaltMask);
+
+    // Subtle ember glow drifting near volcano flanks at night
+    if (isNight > 0.5 && length(p.xz) < 620.0) {
+      float emberSpore = smoothstep(0.74, 0.97, vnoise(p.xz * 0.045 + vec2(0.0, -clock * 0.18)));
+      outEmission += vec3(1.15, 0.28, 0.04) * emberSpore * (1.0 - smoothstep(180.0, 620.0, length(p.xz))) * 0.40;
+    }
+  } else if (map == 2) {
+    // Verdant Vale: lush multi-tone emerald/olive/mossy alpine meadows + grey-brown granite cliffs + river cobbles
+    float moisture = clamp(
+      (1.0 - smoothstep(12.0, 135.0, p.y)) * 0.65
+      + (1.0 - smoothstep(0.0, 0.35, baseNormal.y)) * 0.15
+      + (macroA - 0.5) * 0.55,
+      0.0, 1.0
+    );
+    vec3 deepMoss = vec3(0.022, 0.068, 0.026);
+    vec3 richEmerald = vec3(0.052, 0.148, 0.036);
+    vec3 oliveMeadow = vec3(0.145, 0.235, 0.058);
+    vec3 sunlitGrass = vec3(0.215, 0.295, 0.072);
+    vec3 dampHumus = vec3(0.058, 0.048, 0.028);
+
+    // Break up meadows organically with conifer duff, olive patches & mossy hollows
+    vec3 meadow = mix(deepMoss, richEmerald, smoothstep(0.22, 0.78, macroB * 0.62 + stone * 0.38));
+    meadow = mix(meadow, oliveMeadow, smoothstep(0.38, 0.80, macroA * 0.65 + (1.0 - moisture) * 0.45));
+    meadow = mix(meadow, sunlitGrass, smoothstep(0.58, 0.90, stone * 0.6 + macroA * 0.4) * (1.0 - moisture * 0.5));
+    meadow = mix(meadow, dampHumus, smoothstep(0.62, 0.92, moisture) * (1.0 - smoothstep(10.0, 38.0, p.y)) * 0.45);
+
+    // Realistic cool grey-brown weathered granite cliffs with subtle vertical streaks & moss ledges
+    vec3 slateGranite = vec3(0.088, 0.095, 0.098);
+    vec3 warmGranite = vec3(0.21, 0.195, 0.172);
+    vec3 lichen = vec3(0.16, 0.19, 0.095);
+    vec3 cliffRock = mix(slateGranite, warmGranite, smoothstep(0.22, 0.78, stone * 0.55 + streak * 0.45));
+    cliffRock *= 0.78 + 0.36 * streak;
+    float mossLedge = smoothstep(0.55, 0.82, outNormal.y) * smoothstep(0.25, 0.75, moisture) * 0.58;
+    cliffRock = mix(cliffRock, mix(deepMoss, lichen, macroB), mossLedge);
+
+    float cliffMask = smoothstep(0.20, 0.44, detSlope + (stone - 0.5) * 0.18);
+    float alpineLine = smoothstep(265.0, 420.0, p.y + (macroA - 0.5) * 95.0);
+    float rockMask = clamp(max(cliffMask, alpineLine * 0.92), 0.0, 1.0);
+
+    // Subtle alpine dusting of pale rock scree / high-peak frost above 430m
+    vec3 highScree = mix(vec3(0.24, 0.25, 0.24), vec3(0.46, 0.50, 0.52), smoothstep(445.0, 565.0, p.y));
+    float highMask = smoothstep(420.0, 535.0, p.y + (macroB - 0.5) * 70.0) * (1.0 - detSlope * 0.55);
+
+    // Damp river pebble / cobble / silt bank transitioning above water level
+    vec2 pebbleW = worley2(p.xz * 0.48 + vec2(macroB * 1.3));
+    float cobble = smoothstep(0.18, 0.82, 1.0 - pebbleW.x);
+    vec3 silt = vec3(0.24, 0.20, 0.145);
+    vec3 pebbleCol = mix(vec3(0.16, 0.15, 0.135), vec3(0.36, 0.32, 0.26), macroB);
+    vec3 bankCol = mix(silt, pebbleCol, cobble * (0.45 + 0.55 * detail));
+    float bankMask = (1.0 - smoothstep(10.8, 17.5, p.y + (stone - 0.5) * 4.5)) * (1.0 - smoothstep(0.38, 0.62, detSlope));
+
+    outAlbedo = mix(meadow, cliffRock, rockMask);
+    outAlbedo = mix(outAlbedo, highScree, highMask * 0.55);
+    outAlbedo = mix(outAlbedo, bankCol, bankMask);
+    outRoughness = mix(mix(0.86, 0.72, rockMask), mix(0.82, 0.56, cobble), bankMask);
+
+    // Subtle glowing moss spores along damp riverbanks at night/aurora
+    if (isNight > 0.5 && p.y < 30.0) {
+      float mossGlow = smoothstep(0.78, 0.97, vnoise(p.xz * 0.095 + vec2(clock * 0.06, -clock * 0.05)));
+      outEmission += vec3(0.06, 0.78, 0.64) * mossGlow * (1.0 - smoothstep(12.0, 30.0, p.y)) * 0.38;
+    }
+  } else {
+    // Frostline Reach: exposed charcoal-blue alpine granite cliffs + wind-sculpted sparkling snow
+    // + soft cyan-blue subsurface scattering + frozen meltwater ice sheen in hollows
+    vec3 darkGranite = vec3(0.055, 0.072, 0.102);
+    vec3 blueGranite = vec3(0.145, 0.175, 0.225);
+    vec3 cliffRock = mix(darkGranite, blueGranite, smoothstep(0.18, 0.80, stone * 0.58 + streak * 0.42));
+    cliffRock *= 0.76 + 0.38 * streak;
+
+    // Wind-drift streaks across snowfields
+    float windStreak = fbm2Fast(vec2(p.x * 0.032 + p.z * 0.014, p.z * 0.088 - p.x * 0.036));
+    float snowHeight = smoothstep(24.0, 118.0, p.y + (macroA - 0.5) * 68.0 + (windStreak - 0.5) * 28.0);
+    float snowSlope = 1.0 - smoothstep(0.24, 0.54, detSlope + (stone - 0.5) * 0.18);
+    float snowMask = clamp(snowHeight * snowSlope, 0.0, 1.0);
+    // Faint frost clinging to sheltered cliff ledges
+    float creviceFrost = smoothstep(0.58, 0.88, streak) * (1.0 - snowMask) * smoothstep(55.0, 180.0, p.y) * 0.28;
+
+    vec3 snowLit = vec3(0.84, 0.90, 0.98);
+    vec3 snowHollow = vec3(0.58, 0.73, 0.88);
+    vec3 snowCol = mix(snowHollow, snowLit, clamp(0.45 + 0.55 * windStreak, 0.0, 1.0));
+
+    // Delicate frozen meltwater / glacier ice sheen in shaded hollows & lower basins
+    float shadeHollow = (1.0 - max(0.0, dot(outNormal, sunDir))) * smoothstep(0.05, 0.30, detSlope);
+    float icePatch = smoothstep(0.60, 0.86, macroB) * clamp((1.0 - smoothstep(14.0, 145.0, p.y)) * 0.75 + shadeHollow * 0.55, 0.0, 1.0);
+    vec3 iceCol = vec3(0.24, 0.44, 0.62);
+
+    outAlbedo = mix(cliffRock, snowCol, max(snowMask, creviceFrost));
+    outAlbedo = mix(outAlbedo, iceCol, icePatch * (1.0 - snowMask * 0.65) * 0.52);
+    outRoughness = mix(mix(0.76, 0.44, snowMask), 0.17, icePatch * (1.0 - snowMask * 0.55));
+    outMetallic = icePatch * 0.06;
+
+    // Fresh powder snow micro-sparkle sun glints
+    vec3 H = normalize(V + sunDir);
+    float glintCell = hash21(floor(p.xz * 2.2) + floor(V.xz * 3.5));
+    float sparkle = pow(clamp(glintCell * max(0.0, dot(outNormal, H)), 0.0, 1.0), 18.0);
+    outEmission += vec3(1.15, 1.30, 1.55) * sparkle * snowMask * detail * (1.0 - isNight * 0.85) * 1.45;
+
+    // Soft cyan-blue subsurface scattering on sunlit snow crests & glacier walls
+    float sss = pow(clamp(dot(V, -sunDir) * 0.5 + 0.5, 0.0, 1.0), 2.8) * snowMask * max(0.0, 0.35 + 0.65 * outNormal.y);
+    outSss = vec3(0.18, 0.52, 0.88) * sss * 0.38;
+  }
+
+  outAlbedo = max(vec3(0.008), outAlbedo * tileVar * outCavity + (stone - 0.5) * 0.055 * detail + micro * 0.065 * microFade);
+
+  // Shoreline wet collar: darken rock/sand/pebbles & drop roughness within 0..2.2m above WATER_LEVEL
+  float aboveWater = p.y - ${WATER_LEVEL.toFixed(1)};
+  if (aboveWater < 2.6) {
+    float wet = (1.0 - smoothstep(0.0, 2.2, max(0.0, aboveWater))) * smoothstep(-0.2, 0.05, aboveWater + 0.15);
+    float wetNoise = 0.72 + 0.28 * fbm2Fast(p.xz * 0.18);
+    float wetAmt = clamp(wet * wetNoise, 0.0, 1.0);
+    outAlbedo = mix(outAlbedo, outAlbedo * 0.48, wetAmt);
+    outRoughness = mix(outRoughness, 0.14, wetAmt * 0.88);
+  }
+
+  // Verdant Vale asphalt road to Canopy Labs
+  if (map == 2 && p.x >= 292.0 && p.x < 504.0 && p.z < -140.0 && p.z > -398.0) {
+    vec2 delta = p.xz - vec2(292.0, -222.0);
+    float offset = delta.y < 0.0 ? abs(length(delta) - 138.0) : abs(delta.x - 138.0);
+    float stripe = (1.0 - smoothstep(0.35, 1.2, offset)) * 0.65 + (1.0 - smoothstep(0.25, 0.9, abs(offset - 11.5)));
+    vec3 road = mix(vec3(0.062, 0.072, 0.086) + micro * 0.025, vec3(0.76, 0.64, 0.32), stripe);
+    float rMask = 1.0 - smoothstep(14.0, 16.0, offset + micro);
+    outAlbedo = mix(outAlbedo, road, rMask);
+    outRoughness = mix(outRoughness, 0.64, rMask);
+  }
+
+  // Decal projection: blast scorch rings, ember craters, fractured dark ice
+  if (scorch > 0.005) {
+    float scorchBreakup = fbm2Fast(p.xz * 0.13) * 0.36 + fbm2Fast(p.xz * 0.37) * 0.18;
+    float charMask = smoothstep(0.04, 0.56, scorch + (scorchBreakup - 0.22) * scorch);
+    float coreMask = smoothstep(0.42, 0.94, scorch + (scorchBreakup - 0.24) * 0.45);
+    if (map == 0) {
+      vec3 soot = mix(vec3(0.015, 0.011, 0.01), vec3(0.04, 0.025, 0.02), scorchBreakup);
+      outAlbedo = mix(outAlbedo, soot, charMask * 0.92);
+      outRoughness = mix(outRoughness, 0.94, charMask);
+      float hotCracks = pow(clamp(1.0 - abs(2.0 * fbm2Fast(p.xz * 0.26) - 1.0), 0.0, 1.0), 1.8);
+      vec3 ember = mix(vec3(1.5, 0.24, 0.02), vec3(3.1, 1.15, 0.14), hotCracks);
+      outEmission += ember * coreMask * (0.45 + hotCracks * 0.85) * (0.86 + 0.14 * sin(clock * 3.1 + p.x * 0.08));
+    } else if (map == 2) {
+      outAlbedo = mix(outAlbedo, vec3(0.022, 0.017, 0.012), charMask);
+      outRoughness = mix(outRoughness, 0.95, charMask);
+    } else {
+      float fracture = pow(clamp(1.0 - abs(2.0 * fbm2Fast(p.xz * 0.24) - 1.0), 0.0, 1.0), 2.0);
+      vec3 darkIce = mix(vec3(0.032, 0.072, 0.12), vec3(0.068, 0.14, 0.22), fracture);
+      vec3 basalt = mix(vec3(0.018, 0.022, 0.032), vec3(0.04, 0.048, 0.065), scorchBreakup);
+      outAlbedo = mix(outAlbedo, darkIce, charMask * 0.86);
+      outAlbedo = mix(outAlbedo, basalt, coreMask * 0.88);
+      outRoughness = mix(outRoughness, 0.34, charMask * (1.0 - coreMask));
+    }
+  }
+}
+
 void main() {
-  // Compute ALL screen derivatives & unconditional LOD lookups before any early return.
+  // Compute ALL screen derivatives & unconditional LOD lookups before any early return/discard.
   vec3 p = world;
   vec3 dPdx = dFdx(p);
   vec3 dPdy = dFdy(p);
   float footprint = length(fwidth(p.xz));
   vec2 elevUv = clamp((p.xz - elevationOrigin + 0.5 * elevationTexel) / elevationSpan, 0.0, 1.0);
-  vec2 elevSample = textureLod(elevation, elevUv, 0.0).rg;
+  vec2 elevSm = elevationSmooth(p.xz);
+  vec2 elevRaw = textureLod(elevation, elevUv, 0.0).rg;
+  vec2 elevSample = mix(elevSm, elevRaw, smoothstep(0.05, 0.30, max(elevSm.g, elevRaw.g)));
 
   if (clipY > -1e4 && p.y < clipY + (isReflection > 0.5 ? 0.06 : 0.0)) discard;
 
@@ -247,7 +606,7 @@ void main() {
   vec3 ray = direction / max(dist, 1.0);
   vec3 V = -ray;
   vec3 sky = computeSkyRadiance(ray, false);
-  float fogFast = smoothstep(atmo == 3 ? 1600.0 : 2500.0, 3900.0, dist);
+  float fogFast = smoothstep(atmo == 3 ? 1750.0 : 2750.0, 4100.0, dist);
   if (fogFast > 0.998) {
     vec3 outSky = hdr < 0.5 ? linearToSrgb(acesFilm(sky)) : sky;
     color = vec4(outSky, 1.0);
@@ -260,79 +619,92 @@ void main() {
     if (dot(facet, facet) > 0.00001) {
       facet = normalize(facet);
       if (facet.y < 0.0) facet = -facet;
-      surfaceNormal = normalize(mix(surfaceNormal, facet, 0.28 * (1.0 - smoothstep(4.0, 24.0, footprint))));
+      // Blend only lightly so smooth B-spline mountain contours never look faceted
+      surfaceNormal = normalize(mix(surfaceNormal, facet, 0.12 * (1.0 - smoothstep(4.0, 20.0, footprint))));
     }
   }
 
   float slope = 1.0 - max(0.0, surfaceNormal.y);
-  float detail = 1.0 - smoothstep(320.0, 2200.0, dist);
+  float detail = 1.0 - smoothstep(380.0, 2300.0, dist);
   float scorch = landmark > 0.5 ? vScorch : elevSample.g;
   float jitter = hash21(floor(gl_FragCoord.xy));
   float isNight = float(atmo == 2 || atmo == 4 || night > 0.5);
   vec3 sunDir = computeSunDir();
+  float rawH = landmark < 0.5 ? elevSample.r * ${TERRAIN_HEIGHT}.0 : vRawH;
 
-  vec3 albedo = vec3(0.5);
-  float roughness = 0.82;
-  float metallic = 0.0;
-  vec3 emission = vec3(0.0);
-  vec3 sssGlow = vec3(0.0);
-  bool isWater = false;
-  float waterDepth = 0.0;
+  // Lighting palette: rich cool-sky shadow bounce vs crisp warm directional sun
+  vec3 sunRadiance = vec3(2.65, 2.28, 1.76);
+  vec3 skyIbl = vec3(0.24, 0.42, 0.72);
+  vec3 gndIbl = vec3(0.095, 0.088, 0.078);
+  if (atmo == 1) {
+    sunRadiance = vec3(3.05, 1.56, 0.76);
+    skyIbl = vec3(0.36, 0.27, 0.40);
+    gndIbl = vec3(0.15, 0.08, 0.055);
+  } else if (atmo == 3) {
+    sunRadiance = vec3(0.54, 0.65, 0.76);
+    skyIbl = vec3(0.20, 0.27, 0.34);
+    gndIbl = vec3(0.068, 0.078, 0.092);
+  } else if (isNight > 0.5) {
+    sunRadiance = vec3(0.34, 0.50, 0.84);
+    skyIbl = vec3(0.045, 0.085, 0.165);
+    gndIbl = vec3(0.014, 0.020, 0.034);
+  }
+
+  vec3 lit;
+  bool isWater = landmark < 0.5 && p.y <= ${WATER_LEVEL.toFixed(1)} + 0.85 && rawH <= ${WATER_LEVEL.toFixed(1)} + 0.18;
 
   if (landmark > 0.5 && map == 0) {
-    // Ashmouth Caldera: basalt, glowing magma caustics & flowing lava flow-map
+    // Ashmouth Caldera: rugged dark obsidian/basalt outside, glowing molten lava strictly inside bowl & sharp cracks
     vec2 q = p.xz - vec2(${VOLCANO.x}.0, ${VOLCANO.z}.0);
     float rad = length(q);
     float warp = fbm2Fast(q * 0.018 + vec2(p.y * 0.009, -p.y * 0.007)) * 2.4;
     float crackA = 1.0 - abs(2.0 * fbm2Fast(q * 0.042 + vec2(warp, p.y * 0.034)) - 1.0);
     float crackB = 1.0 - abs(2.0 * fbm2Fast(q * 0.071 - vec2(p.y * 0.028, warp)) - 1.0);
-    float veins = pow(clamp(crackA * crackB * 1.44, 0.0, 1.0), 4.2);
+    float veins = pow(clamp(crackA * crackB * 1.44, 0.0, 1.0), 5.2);
     float mCaust = magmaCaustics(q + vec2(warp * 6.0), clock);
 
-    albedo = mix(vec3(0.042, 0.034, 0.040), vec3(0.135, 0.095, 0.088), smoothstep(20.0, 350.0, p.y));
-    albedo *= 0.86 + 0.28 * fbm2Fast(p.xz * 0.036 + p.y * 0.024);
-    roughness = mix(0.86, 0.52, veins);
+    vec3 basalt = mix(vec3(0.032, 0.028, 0.033), vec3(0.115, 0.086, 0.082), smoothstep(20.0, 350.0, p.y));
+    basalt *= 0.82 + 0.34 * fbm2Fast(p.xz * 0.036 + p.y * 0.024);
+    float roughness = mix(0.84, 0.50, veins);
 
-    // Analytical micro-normal perturbation
     vec2 nGrad = vec2(
       fbm2Fast(p.xz * 0.08 + vec2(0.4, 0.0)) - fbm2Fast(p.xz * 0.08 - vec2(0.4, 0.0)),
       fbm2Fast(p.xz * 0.08 + vec2(0.0, 0.4)) - fbm2Fast(p.xz * 0.08 - vec2(0.0, 0.4))
     );
-    surfaceNormal = normalize(surfaceNormal + vec3(nGrad.x, 0.0, nGrad.y) * 0.55 * detail);
+    surfaceNormal = normalize(surfaceNormal + vec3(nGrad.x, 0.0, nGrad.y) * 0.62 * detail);
 
-    float inside = smoothstep(0.04, 0.45, -surfaceNormal.y) + 1.0 - smoothstep(95.0, 158.0, rad);
+    // Strictly gate molten lava glow to inner caldera bowl, ceiling overhangs, and razor-sharp deep fissures
+    float insideBowl = clamp(smoothstep(0.08, 0.48, -surfaceNormal.y) + (1.0 - smoothstep(82.0, 140.0, rad)), 0.0, 1.0);
+    float deepCrackGlow = smoothstep(0.55, 0.92, veins) * (1.0 - smoothstep(135.0, 225.0, rad)) * 0.25;
     float pulse = 0.84 + 0.16 * sin(clock * 2.1 + p.y * 0.04 + warp);
-    emission = mix(vec3(1.4, 0.22, 0.02), vec3(2.8, 0.85, 0.08), veins)
-             * veins * (0.04 + min(1.0, inside) * 0.96) * pulse * (0.45 + 0.55 * detail);
+    vec3 emission = mix(vec3(1.5, 0.22, 0.02), vec3(3.0, 0.92, 0.10), veins)
+                  * veins * clamp(insideBowl + deepCrackGlow, 0.0, 1.0) * pulse * (0.48 + 0.52 * detail);
 
     // Molten lava lake floor with dual-phase flow map + magma caustics
-    if (p.y < 64.0 && rad < 145.0) {
+    if (p.y < 64.0 && rad < 142.0) {
       vec2 radialDir = rad > 1.0 ? q / rad : vec2(1.0, 0.0);
       vec2 swirl = vec2(-radialDir.y, radialDir.x) * 0.55 + radialDir * 0.25;
       float ph;
       vec2 flowSample = sampleFlowDual(q * 0.032, swirl * 0.9, clock, 0.14, ph);
       float molten = smoothstep(0.24, 0.72, flowSample.x * 0.65 + mCaust * 0.45);
-      albedo = mix(vec3(0.04, 0.02, 0.02), albedo, smoothstep(55.0, 64.0, p.y));
+      basalt = mix(vec3(0.035, 0.018, 0.018), basalt, smoothstep(55.0, 64.0, p.y));
       roughness = mix(0.28, roughness, smoothstep(55.0, 64.0, p.y));
-      emission += mix(vec3(1.5, 0.20, 0.015), vec3(3.4, 1.35, 0.14), molten) * (0.72 + molten * 0.85);
+      emission += mix(vec3(1.6, 0.22, 0.015), vec3(3.6, 1.42, 0.16), molten) * (0.76 + molten * 0.88);
     }
 
-    // Scorch decal projection & glowing ember crater cracks
     if (scorch > 0.02) {
       float blastCrack = 1.0 - abs(2.0 * fbm2Fast(p.xz * 0.18 + p.y * 0.11) - 1.0);
-      albedo = mix(albedo, vec3(0.022, 0.016, 0.016), smoothstep(0.04, 0.65, scorch) * 0.88);
+      basalt = mix(basalt, vec3(0.020, 0.015, 0.015), smoothstep(0.04, 0.65, scorch) * 0.88);
       emission += mix(vec3(1.6, 0.25, 0.02), vec3(3.2, 1.25, 0.16), blastCrack)
                 * smoothstep(0.32, 0.95, scorch) * (0.55 + blastCrack * 0.85);
     }
 
-    // Tunnel guide light strips
     vec2 axis = abs(q);
     if (min(axis.x, axis.y) > 33.0 && min(axis.x, axis.y) < 51.0 && abs(p.y - ${VOLCANO.tunnelAltitude}.0) < 12.0) {
       float strip = 1.0 - smoothstep(2.0, 6.0, abs(mod(max(axis.x, axis.y), 35.0) - 17.5));
       emission += vec3(2.4, 0.72, 0.16) * strip * 0.9 * detail;
     }
 
-    // Projected depot H / REFUEL decal on caldera floor pad
     if (p.y < 68.0 && rad < 34.0) {
       float ring = smoothstep(24.0, 25.5, rad) * (1.0 - smoothstep(28.5, 30.0, rad));
       float hBar = (step(abs(q.x), 7.5) * step(abs(abs(q.y) - 5.5), 1.6))
@@ -340,6 +712,11 @@ void main() {
       float decal = clamp(ring + hBar * 0.85, 0.0, 1.0);
       emission += vec3(0.18, 1.65, 1.25) * decal * 0.55;
     }
+
+    float visibility = pcssShadow(p, jitter) * mix(0.76, 1.0, smoothstep(0.18, 0.68, vnoise(p.xz * 0.0017 + vec2(clock * 0.005, clock * 0.001))));
+    vec3 direct = evalPbrLight(surfaceNormal, V, sunDir, basalt, roughness, 0.0, sunRadiance * visibility);
+    vec3 ambient = evalHemiIbl(surfaceNormal, V, basalt, roughness, 0.0, skyIbl, gndIbl);
+    lit = direct + ambient + emission;
   } else if (landmark > 0.5 && map == 1) {
     // Glacier Vault: obsidian, snow cap, crystalline ice caustics, SSS & bioluminescent crystal glow
     vec2 q = p.xz - vec2(${GLACIER_VAULT.x}.0, ${GLACIER_VAULT.z}.0);
@@ -354,257 +731,190 @@ void main() {
     float floorFrost = (1.0 - smoothstep(44.0, 78.0, p.y)) * (1.0 - smoothstep(80.0, 138.0, rad));
     float iceShelf = clamp(inside * (0.45 + iceFacet * 0.45) + floorFrost * 0.88, 0.0, 1.0);
 
-    albedo = mix(obsidian, vec3(0.76, 0.88, 0.96), snowCap * 0.9);
+    vec3 albedo = mix(obsidian, vec3(0.78, 0.89, 0.98), snowCap * 0.92);
     albedo = mix(albedo, mix(vec3(0.16, 0.48, 0.72), vec3(0.68, 0.90, 0.98), iceFacet), iceShelf * 0.84);
-    roughness = mix(mix(0.45, 0.64, snowCap), 0.14, iceShelf);
-    metallic = iceShelf * 0.08;
+    float roughness = mix(mix(0.45, 0.58, snowCap), 0.13, iceShelf);
+    float metallic = iceShelf * 0.08;
 
-    // Glacial subsurface translucency
     float sss = pow(clamp(dot(V, -sunDir) * 0.5 + 0.5, 0.0, 1.0), 3.0) * max(0.0, 0.4 + 0.6 * surfaceNormal.y);
-    sssGlow = vec3(0.14, 0.52, 0.86) * sss * (iceShelf * 0.65 + snowCap * 0.25);
+    vec3 sssGlow = vec3(0.16, 0.56, 0.92) * sss * (iceShelf * 0.70 + snowCap * 0.28);
 
-    // Fracture decal
     if (scorch > 0.02) {
       float fracture = pow(clamp(1.0 - abs(2.0 * fbm2Fast(p.xz * 0.21 + p.y * 0.14) - 1.0), 0.0, 1.0), 2.2);
       albedo = mix(albedo, mix(vec3(0.025, 0.04, 0.068), vec3(0.09, 0.18, 0.28), fracture), smoothstep(0.04, 0.75, scorch) * 0.9);
     }
 
-    // Ice refraction caustics + faint crystal bioluminescence
-    emission = vec3(0.14, 0.78, 1.18) * iCaust * iceShelf * (0.34 + 0.28 * isNight) * (0.4 + 0.6 * detail);
+    vec3 emission = vec3(0.14, 0.78, 1.18) * iCaust * iceShelf * (0.32 + 0.26 * isNight) * (0.4 + 0.6 * detail);
     vec2 axis = abs(q);
     if (min(axis.x, axis.y) > 34.0 && min(axis.x, axis.y) < 54.0 && abs(p.y - ${GLACIER_VAULT.tunnelAltitude}.0) < 14.0) {
       float strip = 1.0 - smoothstep(2.0, 6.0, abs(mod(max(axis.x, axis.y), 32.0) - 16.0));
       emission += vec3(0.32, 1.65, 2.2) * strip * 0.95 * detail;
     }
-  } else if (p.y <= ${WATER_LEVEL.toFixed(1)} + 0.65 && landmark < 0.5 && elevSample.r * ${TERRAIN_HEIGHT}.0 <= 11.4) {
-    // Ocean & Alder River water plane: planar reflection + directional flow map + caustics + Fresnel + shore foam
-    isWater = true;
-    float shelves = elevSample.r * ${TERRAIN_HEIGHT}.0;
-    waterDepth = clamp((${WATER_LEVEL.toFixed(1)} - shelves) / 10.0, 0.0, 1.0);
-    roughness = 0.06;
 
-    // Directional flow map (Alder River follows centerline derivative; ocean gently drifts)
-    vec2 flow = vec2(0.16, -0.10);
-    if (map == 2) {
-      float rSlope = riverSlopeX(p.z);
-      float rDist = abs(p.x - riverCenterX(p.z));
-      float centerBoost = 1.0 + 0.65 * (1.0 - smoothstep(0.0, 85.0, rDist));
-      flow = normalize(vec2(rSlope, 1.0)) * 0.62 * centerBoost;
-    }
-    float phaseBlend;
-    vec2 adv = sampleFlowDual(p.xz * 0.042, flow * 1.4, clock, 0.16, phaseBlend);
-    vec2 advFine = sampleFlowDual(p.xz * 0.115 + vec2(3.7, -5.2), flow * 1.8, clock, 0.24, phaseBlend);
-    float waveH = adv.x * 0.62 + advFine.x * 0.38;
-    vec2 waveSlope = (adv - 0.5) * 0.26 + (advFine - 0.5) * 0.16;
-    surfaceNormal = normalize(vec3(waveSlope.x, 1.0, waveSlope.y));
-
-    // Beer-Lambert shallow-to-deep water absorption
-    vec3 shallowCol = map == 0 ? vec3(0.055, 0.24, 0.20) : map == 2 ? vec3(0.045, 0.26, 0.20) : vec3(0.04, 0.22, 0.36);
-    vec3 deepCol = map == 0 ? vec3(0.012, 0.075, 0.095) : map == 2 ? vec3(0.006, 0.048, 0.058) : vec3(0.010, 0.052, 0.155);
-    vec3 waterBody = mix(shallowCol, deepCol, smoothstep(0.08, 0.85, waterDepth));
-
-    // Dual-layer Voronoi water caustics dancing on riverbed & coastal shallows
-    float caust = waterCaustics(p.xz + flow * clock * 8.0, clock);
-    float caustMask = (1.0 - smoothstep(0.08, 0.72, waterDepth)) * (0.45 + 0.55 * detail);
-    waterBody += vec3(0.16, 0.42, 0.38) * caust * caustMask * (1.0 - isNight * 0.65);
-
-    // Shoreline foam collar
-    float foamNoise = vnoise(p.xz * 0.22 + flow * clock * 2.5);
-    float foam = smoothstep(0.76, 0.99, 1.0 - waterDepth) * smoothstep(0.28, 0.72, foamNoise);
-    waterBody = mix(waterBody, vec3(0.78, 0.88, 0.90), foam * (0.55 + 0.25 * waveH));
-
-    // Bioluminescent shoreline algae at night / aurora / storm on Verdant Vale
-    if (map == 2 && (isNight > 0.5 || atmo == 3)) {
-      float bioBand = smoothstep(0.55, 0.95, 1.0 - waterDepth) * smoothstep(0.0, 0.18, waterDepth);
-      float bioPulse = 0.62 + 0.38 * sin(clock * 1.4 + p.x * 0.07 + p.z * 0.05);
-      float bioSpark = smoothstep(0.55, 0.92, vnoise(p.xz * 0.14 - flow * clock * 1.2));
-      emission += vec3(0.06, 1.05, 0.92) * bioBand * bioPulse * bioSpark * 0.85;
-    }
-
-    // Physical Schlick Fresnel + Planar Reflection FBO (with sky fallback when skipped)
-    float NdotV = max(dot(surfaceNormal, V), 0.001);
-    float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
-    vec3 reflSky = computeSkyRadiance(reflect(ray, surfaceNormal), false);
-    vec3 reflCol = reflSky;
-    if (hasReflection > 0.5 && isReflection < 0.5) {
-      vec2 baseUv = gl_FragCoord.xy / max(viewportSize, vec2(1.0));
-      vec2 distort = surfaceNormal.xz * (0.042 * (1.0 - smoothstep(200.0, 1800.0, dist)));
-      vec2 rUv = clamp(baseUv + distort, vec2(0.003), vec2(0.997));
-      reflCol = textureLod(reflectionMap, rUv, 0.0).rgb;
-    }
-
-    // Crisp sun specular sparkle on animated ripples
-    vec3 H = normalize(V + computeSkySunDir());
-    float spark = pow(max(dot(surfaceNormal, H), 0.0), 260.0);
-    vec3 sunGlint = (atmo == 1 ? vec3(3.2, 1.75, 0.72) : atmo == 3 ? vec3(0.28, 0.34, 0.40) : vec3(2.8, 2.35, 1.65))
-                  * spark * (1.0 - isNight * 0.72);
-
-    albedo = mix(waterBody, reflCol, clamp(fresnel * 0.92 + 0.06, 0.0, 0.96));
-    emission += sunGlint;
-  } else {
-    // Terrain PBR with height-based texture splatting, analytical normal map,
-    // roughness map, stochastic tile variation, decals, SSS & bioluminescence.
-    float macroWarp = fbm2Fast(p.xz * 0.0046);
-    float strata = fbm2Fast(vec2(p.y * 0.044 + macroWarp * 3.0, (p.x * 0.61 - p.z * 0.79) * 0.0036));
-    float stone = fbm2Fast(p.xz * 0.026 + macroWarp * 1.4);
-    float ridgeDetail = ridgedFbm2(p.xz * 0.048);
-    float grain = vnoise(p.xz * 0.14 + vec2(p.y * 0.02, -p.y * 0.015)) - 0.5;
-    float tileVar = 0.88 + 0.24 * vnoise(p.xz * 0.0092 + vec2(7.3, -4.1));
-    float grainContrast = 0.085 * (1.0 - smoothstep(2.5, 14.0, footprint));
-
-    // Analytical micro-normal perturbation (stronger on rocks & strata)
-    float bumpScale = (0.34 + 0.42 * smoothstep(0.18, 0.55, slope)) * detail;
-    float hC = ridgeDetail;
-    float hX = ridgedFbm2(p.xz * 0.048 + vec2(0.08, 0.0));
-    float hZ = ridgedFbm2(p.xz * 0.048 + vec2(0.0, 0.08));
-    surfaceNormal = normalize(surfaceNormal + vec3(hC - hX, 0.0, hC - hZ) * 2.4 * bumpScale);
-
-    if (map == 0) {
-      // Ember Canyon: red sandstone → terracotta strata → cliff basalt → mesa ochre → ash peak
-      vec3 sand = vec3(0.24, 0.15, 0.08);
-      vec3 canyonFloor = mix(sand, vec3(0.46, 0.16, 0.075), smoothstep(11.0, 48.0, p.y));
-      vec3 sandstone = mix(canyonFloor, vec3(0.84, 0.36, 0.14), smoothstep(46.0, 235.0, p.y));
-      vec3 cliff = mix(vec3(0.16, 0.045, 0.025), vec3(0.28, 0.095, 0.052), strata);
-      vec3 mesa = vec3(0.68, 0.42, 0.22);
-      vec3 ash = vec3(0.11, 0.08, 0.075);
-
-      albedo = mix(sandstone, cliff, smoothstep(0.18, 0.52, slope));
-      albedo = mix(albedo, mesa, smoothstep(245.0, 395.0, p.y) * (1.0 - slope * 0.42) * 0.72);
-      albedo = mix(albedo, ash, smoothstep(415.0, 545.0, p.y) * 0.62);
-      albedo *= 0.85 + 0.32 * strata;
-      roughness = mix(0.86, 0.72, slope);
-
-      // Rising faint ember glow near volcano flanks at night
-      if (isNight > 0.5 && length(p.xz) < 620.0) {
-        float emberSpore = smoothstep(0.72, 0.96, vnoise(p.xz * 0.045 + vec2(0.0, -clock * 0.18)));
-        emission += vec3(1.15, 0.28, 0.04) * emberSpore * (1.0 - smoothstep(180.0, 620.0, length(p.xz))) * 0.45;
-      }
-    } else if (map == 2) {
-      // Verdant Vale: wet sand → mossy meadow → conifer duff → alpine basalt → granite crest
-      float grove = smoothstep(0.18, 0.82, macroWarp * 0.6 + stone * 0.52 + grain * 0.28);
-      vec3 pine = mix(vec3(0.018, 0.068, 0.032), vec3(0.105, 0.22, 0.055), grove);
-      vec3 grass = mix(vec3(0.068, 0.165, 0.032), vec3(0.24, 0.36, 0.082), stone);
-      vec3 soil = mix(pine, grass, smoothstep(0.42, 0.76, strata + grain * 0.14));
-      float cliff = smoothstep(0.22, 0.54, slope + grain * 0.2);
-      vec3 basalt = mix(vec3(0.055, 0.072, 0.068), vec3(0.24, 0.25, 0.20), stone);
-      vec3 shoreSand = vec3(0.42, 0.33, 0.18);
-      float shoreMask = 1.0 - smoothstep(11.0, 23.0, p.y + grain * 7.0);
-
-      albedo = mix(soil, basalt, max(cliff, smoothstep(295.0, 455.0, p.y + grain * 80.0)));
-      albedo = mix(shoreSand, albedo, 1.0 - shoreMask);
-      roughness = mix(mix(0.84, 0.76, cliff), 0.24, shoreMask * (1.0 - smoothstep(10.0, 15.0, p.y)));
-
-      // Subtle glowing moss spores along damp riverbanks at night/aurora
-      if (isNight > 0.5 && p.y < 32.0) {
-        float mossGlow = smoothstep(0.76, 0.96, vnoise(p.xz * 0.095 + vec2(clock * 0.06, -clock * 0.05)));
-        emission += vec3(0.08, 0.85, 0.68) * mossGlow * (1.0 - smoothstep(12.0, 32.0, p.y)) * 0.42;
-      }
-    } else {
-      // Frostline Reach: wet slate → dark granite → wind-swept snow with SSS translucency
-      float snow = smoothstep(38.0, 132.0, p.y + (stone - 0.5) * 76.0) * (1.0 - smoothstep(0.15, 0.58, slope + grain * 0.22));
-      vec3 granite = mix(vec3(0.036, 0.072, 0.115), vec3(0.095, 0.145, 0.21), stone);
-      vec3 snowCol = vec3(0.88, 0.94, 1.0);
-      albedo = mix(granite, snowCol, snow);
-      roughness = mix(0.74, 0.52, snow);
-
-      // Snow crest subsurface scattering
-      float sss = pow(clamp(dot(V, -sunDir) * 0.5 + 0.5, 0.0, 1.0), 3.4) * snow * max(0.0, surfaceNormal.y);
-      sssGlow = vec3(0.26, 0.54, 0.88) * sss * 0.28;
-    }
-
-    albedo = max(vec3(0.008), albedo * tileVar + (stone - 0.5) * 0.08 * detail + grain * grainContrast);
-
-    // Verdant Vale asphalt road to Canopy Labs + projected H/REFUEL apron markings
-    if (map == 2 && p.x >= 292.0 && p.x < 504.0 && p.z < -140.0 && p.z > -398.0) {
-      vec2 delta = p.xz - vec2(292.0, -222.0);
-      float offset = delta.y < 0.0 ? abs(length(delta) - 138.0) : abs(delta.x - 138.0);
-      float stripe = (1.0 - smoothstep(0.35, 1.2, offset)) * 0.65 + (1.0 - smoothstep(0.25, 0.9, abs(offset - 11.5)));
-      vec3 road = mix(vec3(0.068, 0.078, 0.092) + grain * 0.03, vec3(0.78, 0.66, 0.34), stripe);
-      float rMask = 1.0 - smoothstep(14.0, 16.0, offset + grain);
-      albedo = mix(albedo, road, rMask);
-      roughness = mix(roughness, 0.66, rMask);
-    }
-
-    // Decal projection: blast scorch rings, ember craters, fractured dark ice
-    if (scorch > 0.005) {
-      float scorchBreakup = fbm2Fast(p.xz * 0.13) * 0.36 + fbm2Fast(p.xz * 0.37) * 0.18;
-      float charMask = smoothstep(0.04, 0.56, scorch + (scorchBreakup - 0.22) * scorch);
-      float coreMask = smoothstep(0.42, 0.94, scorch + (scorchBreakup - 0.24) * 0.45);
-      if (map == 0) {
-        vec3 soot = mix(vec3(0.015, 0.011, 0.01), vec3(0.04, 0.025, 0.02), scorchBreakup);
-        albedo = mix(albedo, soot, charMask * 0.92);
-        roughness = mix(roughness, 0.94, charMask);
-        float hotCracks = pow(clamp(1.0 - abs(2.0 * fbm2Fast(p.xz * 0.26) - 1.0), 0.0, 1.0), 1.8);
-        vec3 ember = mix(vec3(1.5, 0.24, 0.02), vec3(3.1, 1.15, 0.14), hotCracks);
-        emission += ember * coreMask * (0.45 + hotCracks * 0.85) * (0.86 + 0.14 * sin(clock * 3.1 + p.x * 0.08));
-      } else if (map == 2) {
-        albedo = mix(albedo, vec3(0.022, 0.017, 0.012), charMask);
-        roughness = mix(roughness, 0.95, charMask);
-      } else {
-        float fracture = pow(clamp(1.0 - abs(2.0 * fbm2Fast(p.xz * 0.24) - 1.0), 0.0, 1.0), 2.0);
-        vec3 darkIce = mix(vec3(0.032, 0.072, 0.12), vec3(0.068, 0.14, 0.22), fracture);
-        vec3 basalt = mix(vec3(0.018, 0.022, 0.032), vec3(0.04, 0.048, 0.065), scorchBreakup);
-        albedo = mix(albedo, darkIce, charMask * 0.86);
-        albedo = mix(albedo, basalt, coreMask * 0.88);
-        roughness = mix(roughness, 0.34, charMask * (1.0 - coreMask));
-      }
-    }
-  }
-
-  // Lighting: PCSS directional shadow + terrain horizon shadow + drifting cloud gobo
-  float visibility = 1.0;
-  if (!isWater && landmark < 0.5 && dist < 2600.0) {
-    for (int i = 0; i < 6; i++) {
-      float d = 20.0 * exp2(float(i) * 0.92);
-      float hill = textureLod(elevation, elevUv + d * sunDir.xz / elevationSpan, 0.0).r * ${TERRAIN_HEIGHT}.0;
-      visibility = min(visibility, smoothstep(-0.14, 0.09, (p.y + sunDir.y * d + 4.0 - hill) / d));
-    }
-    visibility = mix(visibility, 1.0, smoothstep(1700.0, 2600.0, dist));
-  }
-  if (!isWater) {
-    visibility *= pcssShadow(p, jitter);
-    float cloudGobo = vnoise(p.xz * 0.0017 + vec2(clock * 0.005, clock * 0.001));
-    visibility *= mix(0.72, 1.0, smoothstep(0.18, 0.68, cloudGobo));
-  }
-
-  vec3 sunRadiance = vec3(2.45, 2.15, 1.72);
-  vec3 skyIbl = vec3(0.32, 0.48, 0.72);
-  vec3 gndIbl = vec3(0.11, 0.10, 0.09);
-  if (atmo == 1) {
-    sunRadiance = vec3(2.85, 1.52, 0.78);
-    skyIbl = vec3(0.42, 0.30, 0.38);
-    gndIbl = vec3(0.18, 0.09, 0.06);
-  } else if (atmo == 3) {
-    sunRadiance = vec3(0.58, 0.68, 0.78);
-    skyIbl = vec3(0.24, 0.30, 0.36);
-    gndIbl = vec3(0.08, 0.09, 0.10);
-  } else if (isNight > 0.5) {
-    sunRadiance = vec3(0.36, 0.52, 0.82);
-    skyIbl = vec3(0.055, 0.095, 0.165);
-    gndIbl = vec3(0.018, 0.024, 0.036);
-  }
-
-  vec3 lit;
-  if (isWater) {
-    // Water already integrates reflection & body color with Fresnel
-    lit = albedo * (skyIbl * 0.45 + sunRadiance * 0.28 + vec3(0.35)) + emission;
-  } else {
+    float visibility = pcssShadow(p, jitter) * mix(0.76, 1.0, smoothstep(0.18, 0.68, vnoise(p.xz * 0.0017 + vec2(clock * 0.005, clock * 0.001))));
     vec3 direct = evalPbrLight(surfaceNormal, V, sunDir, albedo, roughness, metallic, sunRadiance * visibility);
     vec3 ambient = evalHemiIbl(surfaceNormal, V, albedo, roughness, metallic, skyIbl, gndIbl);
     lit = direct + ambient + sssGlow * visibility + emission;
+  } else if (isWater) {
+    // Photorealistic Water: Beer-Lambert absorption + refracted shallow bed + subtle organic caustics
+    // + 5-octave animated flow-advected wave normals + Schlick Fresnel planar reflections + GGX solar glints.
+    float waterDepthMeters = max(0.0, ${WATER_LEVEL.toFixed(1)} - rawH);
+    float pathLen = waterDepthMeters / max(V.y, 0.20);
+
+    // Directional flow map (Alder River follows centerline tangent with faster center channel & bend eddies)
+    vec2 flow = vec2(0.14, -0.09);
+    float riverSpeed = 0.0;
+    if (map == 2) {
+      float rSlope = riverSlopeX(p.z);
+      float rDist = abs(p.x - riverCenterX(p.z));
+      float centerBoost = 1.0 - smoothstep(0.0, 92.0, rDist);
+      riverSpeed = centerBoost * (0.45 + 0.55 * abs(rSlope));
+      flow = normalize(vec2(rSlope, 1.0)) * (0.44 + 0.52 * centerBoost);
+    }
+
+    float choppiness = map == 2 ? (0.46 + 0.34 * riverSpeed) : (atmo == 3 ? 0.95 : 0.68);
+    vec3 waterN = evalWaterNormal(p.xz, flow, clock, detail, choppiness);
+    // Slightly flatten waves right along the very shallow water's edge
+    waterN = normalize(mix(vec3(0.0, 1.0, 0.0), waterN, 0.28 + 0.72 * smoothstep(0.0, 0.9, waterDepthMeters)));
+
+    // Per-map Beer-Lambert absorption coefficients & deep scattered water body color
+    vec3 sigma = vec3(0.52, 0.22, 0.15);          // Ember Canyon: mineral canyon teal-blue
+    vec3 deepScatter = vec3(0.012, 0.056, 0.088);
+    if (map == 2) {
+      sigma = vec3(0.58, 0.17, 0.14);             // Verdant Vale: deep alpine emerald-teal
+      deepScatter = vec3(0.008, 0.054, 0.052);
+    } else if (map == 1) {
+      sigma = vec3(0.62, 0.28, 0.12);             // Frostline Reach: frigid arctic sapphire-slate
+      deepScatter = vec3(0.009, 0.038, 0.112);
+    }
+    vec3 transmittance = exp(-sigma * pathLen);
+
+    // Refracted shallow riverbed texture (visible smoothly through 0..4m water)
+    vec2 refractUv = p.xz + waterN.xz * min(waterDepthMeters, 2.2) * 0.55;
+    vec2 cobbleW = worley2(refractUv * 0.46);
+    float bedVar = fbm2Fast(refractUv * 0.09);
+    float cobble = smoothstep(0.18, 0.80, 1.0 - cobbleW.x);
+    vec3 bedAlbedo = map == 0
+      ? mix(vec3(0.24, 0.12, 0.065), vec3(0.42, 0.23, 0.12), bedVar)
+      : map == 2
+        ? mix(vec3(0.11, 0.105, 0.082), vec3(0.28, 0.25, 0.19), cobble * 0.65 + bedVar * 0.35)
+        : mix(vec3(0.048, 0.068, 0.092), vec3(0.14, 0.175, 0.22), cobble * 0.5 + bedVar * 0.5);
+
+    // Subtle organic sunlight caustics strictly on shallow bed (faded at depth, grazing angle, night & storm)
+    float sunVis = 1.0 - isNight * 0.88;
+    if (atmo == 3) sunVis *= 0.28;
+    float grazingFade = pow(clamp(V.y, 0.0, 1.0), 0.72);
+    float caust = waterCaustics(refractUv + flow * clock * 2.4, clock);
+    float caustFade = exp(-waterDepthMeters * 0.58) * smoothstep(0.06, 0.45, waterDepthMeters)
+                    * grazingFade * (0.35 + 0.65 * detail) * sunVis;
+    vec3 caustCol = atmo == 1 ? vec3(1.15, 0.72, 0.38) : vec3(0.75, 0.94, 0.98);
+    vec3 bedLit = bedAlbedo * (skyIbl * 1.15 + sunRadiance * 0.52 * sunVis)
+                + caustCol * caust * caustFade * 0.46;
+
+    // Deep volume scattered water lit by actual sky & sun irradiance (darkens naturally at night/storm!)
+    vec3 waterIrrad = skyIbl * 1.35 + sunRadiance * 0.28 * (0.25 + 0.75 * max(0.0, sunDir.y));
+    vec3 deepLit = deepScatter * waterIrrad * 2.2;
+    vec3 waterBody = mix(deepLit, bedLit, transmittance);
+
+    // Subtle lacy animated shoreline foam (never thick solid white stripes)
+    float fbmFoamA = fbm2Fast(p.xz * 0.32 - flow * clock * 1.8);
+    float fbmFoamB = vnoise(p.xz * 0.85 + vec2(clock * 0.55, -clock * 0.42));
+    float lace = smoothstep(0.46, 0.82, fbmFoamA * 0.65 + fbmFoamB * 0.35);
+    float lap = 0.65 + 0.35 * sin(waterDepthMeters * 11.0 - clock * 2.4 + fbmFoamA * 5.0);
+    float shoreFoam = (1.0 - smoothstep(0.05, 0.82, waterDepthMeters)) * lace * lap * 0.62;
+    // Delicate streaky whitewater along faster Alder River center bends
+    float bendStreaks = 0.0;
+    if (map == 2) {
+      float streakN = fbm2Fast(vec2((p.x - riverCenterX(p.z)) * 0.16, p.z * 0.045 - clock * 0.85));
+      bendStreaks = smoothstep(0.68, 0.92, streakN) * riverSpeed * smoothstep(0.4, 2.2, waterDepthMeters) * 0.32;
+    }
+    float foamMask = clamp(shoreFoam + bendStreaks, 0.0, 0.72) * (0.35 + 0.65 * detail);
+    vec3 foamCol = vec3(0.84, 0.90, 0.93) * (skyIbl * 1.3 + sunRadiance * 0.38);
+    waterBody = mix(waterBody, foamCol, foamMask);
+
+    // Physical Schlick Fresnel (F0 = 0.02) + undistorted-brightness planar reflection FBO
+    float NdotV = max(dot(waterN, V), 0.001);
+    float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
+    vec3 reflSky = computeSkyRadiance(reflect(ray, waterN), false);
+    vec3 reflCol = reflSky;
+    if (hasReflection > 0.5 && isReflection < 0.5) {
+      vec2 baseUv = gl_FragCoord.xy / max(viewportSize, vec2(1.0));
+      float distortAmp = 0.036 * (1.0 - smoothstep(180.0, 1750.0, dist)) * (0.35 + 0.65 * smoothstep(0.0, 1.2, waterDepthMeters));
+      vec2 rUv = clamp(baseUv + waterN.xz * distortAmp, vec2(0.003), vec2(0.997));
+      reflCol = textureLod(reflectionMap, rUv, 0.0).rgb;
+    }
+
+    // Dual-scale GGX solar micro-glints shimmering across moving ripples
+    vec3 sunSkyDir = computeSkySunDir();
+    vec3 H = normalize(V + sunSkyDir);
+    float NdotH = max(dot(waterN, H), 0.0);
+    float NdotL = max(dot(waterN, sunSkyDir), 0.0);
+    float D_tight = ggxDistribution(NdotH, 0.038);
+    float D_broad = ggxDistribution(NdotH, 0.14);
+    float specAtten = (atmo == 3 ? 0.14 : (1.0 - isNight * 0.80)) * NdotL;
+    vec3 glintTint = atmo == 1 ? vec3(3.4, 1.72, 0.68) : isNight > 0.5 ? vec3(0.65, 0.84, 1.25) : vec3(2.8, 2.38, 1.75);
+    vec3 sunGlint = glintTint * (min(D_tight, 48.0) * 0.048 + D_broad * 0.018) * specAtten * (0.15 + 0.85 * fresnel);
+
+    // Subtle bioluminescent shoreline algae at night / aurora on Verdant Vale
+    vec3 waterEmis = vec3(0.0);
+    if (map == 2 && (isNight > 0.5 || atmo == 3)) {
+      float bioBand = (1.0 - smoothstep(0.05, 1.8, waterDepthMeters)) * smoothstep(0.02, 0.25, waterDepthMeters);
+      float bioPulse = 0.62 + 0.38 * sin(clock * 1.4 + p.x * 0.07 + p.z * 0.05);
+      float bioSpark = smoothstep(0.58, 0.92, vnoise(p.xz * 0.14 - flow * clock * 1.2));
+      waterEmis = vec3(0.05, 0.92, 0.82) * bioBand * bioPulse * bioSpark * 0.68;
+    }
+
+    lit = mix(waterBody, reflCol, clamp(fresnel * 0.96, 0.0, 0.96)) + sunGlint + waterEmis;
+
+    // Smooth per-pixel edge transition right at dry bank (rawH in [9.95..10.18])
+    if (rawH > ${WATER_LEVEL.toFixed(1)} - 0.04) {
+      float shoreBlend = smoothstep(${WATER_LEVEL.toFixed(1)} - 0.04, ${WATER_LEVEL.toFixed(1)} + 0.18, rawH);
+      vec3 bankN, bankAlb, bankEmis, bankSss;
+      float bankRough, bankMet, bankCav;
+      evalTerrainMaterial(p, surfaceNormal, slope, dist, footprint, detail, scorch, isNight, V, sunDir,
+                          bankN, bankAlb, bankRough, bankMet, bankCav, bankEmis, bankSss);
+      vec3 bankLit = evalPbrLight(bankN, V, sunDir, bankAlb, bankRough, bankMet, sunRadiance)
+                   + evalHemiIbl(bankN, V, bankAlb, bankRough, bankMet, skyIbl, gndIbl) * bankCav + bankEmis;
+      lit = mix(lit, bankLit, shoreBlend);
+    }
+  } else {
+    // Dry terrain PBR with erosion gullies, slope splatting, strata, snow sparkle & wet shoreline collar
+    vec3 tNormal, tAlbedo, tEmission, tSss;
+    float tRough, tMet, tCavity;
+    evalTerrainMaterial(p, surfaceNormal, slope, dist, footprint, detail, scorch, isNight, V, sunDir,
+                        tNormal, tAlbedo, tRough, tMet, tCavity, tEmission, tSss);
+
+    // Terrain horizon shadow + PCSS directional shadow + subtle drifting cloud gobo
+    float visibility = 1.0;
+    if (landmark < 0.5 && dist < 2650.0) {
+      for (int i = 0; i < 6; i++) {
+        float d = 20.0 * exp2(float(i) * 0.92);
+        float hill = textureLod(elevation, elevUv + d * sunDir.xz / elevationSpan, 0.0).r * ${TERRAIN_HEIGHT}.0;
+        visibility = min(visibility, smoothstep(-0.14, 0.09, (p.y + sunDir.y * d + 4.0 - hill) / d));
+      }
+      visibility = mix(visibility, 1.0, smoothstep(1750.0, 2650.0, dist));
+    }
+    visibility *= pcssShadow(p, jitter);
+    float cloudGobo = vnoise(p.xz * 0.0017 + vec2(clock * 0.005, clock * 0.001));
+    visibility *= mix(0.74, 1.0, smoothstep(0.18, 0.68, cloudGobo));
+
+    vec3 direct = evalPbrLight(tNormal, V, sunDir, tAlbedo, tRough, tMet, sunRadiance * visibility);
+    vec3 ambient = evalHemiIbl(tNormal, V, tAlbedo, tRough, tMet, skyIbl, gndIbl) * tCavity;
+    lit = direct + ambient + tSss * visibility + tEmission;
+    surfaceNormal = tNormal;
+
+    // Aurora subtle sky tint bounce on upward snow/meadow/rock faces
+    if (atmo == 4) {
+      lit += tAlbedo * vec3(0.05, 0.24, 0.22) * max(0.0, surfaceNormal.y);
+    }
   }
 
-  // Contact aircraft shadow on terrain below player jet
+  // Contact aircraft shadow on terrain & water below player jet
   vec2 jetSh = (p.xz - jet.xz + (jet.y - p.y) * vec2(0.18, -0.12)) / vec2(11.0, 15.0);
   float below = smoothstep(-1.0, 4.0, jet.y - p.y);
   lit *= 1.0 - (1.0 - smoothstep(0.5, 1.2, dot(jetSh, jetSh))) * 0.28 * below;
 
-  // Aurora subtle sky tint bounce
-  if (atmo == 4) {
-    lit += albedo * vec3(0.06, 0.28, 0.24) * max(0.0, surfaceNormal.y);
-  }
-
-  // Height-stratified volumetric fog with Henyey-Greenstein sun forward-scattering
+  // Height-stratified volumetric valley mist & aerial perspective
   lit = computeVolumetricFog(lit, p, ray, dist, sky);
 
   if (hdr < 0.5) {

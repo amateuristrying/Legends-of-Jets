@@ -208,13 +208,31 @@ vec3 acesFilm(vec3 x) {
 `;
 
 export const SHADER_WATER_GLSL = `
-// Dual-layer animated Voronoi caustics for riverbeds & ocean shallows.
+// Soft, organic, domain-warped sunlight caustics for shallow waterbeds.
+// Avoids harsh white Voronoi grid rings by blending lens-warped interference ripples.
 float waterCaustics(vec2 p, float t) {
-  vec2 w1 = worley2(p * 0.095 + vec2(t * 0.24, -t * 0.19));
-  vec2 w2 = worley2(p * 0.135 + vec2(-t * 0.17, t * 0.22) + vec2(4.7, 9.1));
-  float ridge1 = pow(clamp(1.0 - w1.y * 2.2, 0.0, 1.0), 3.0);
-  float ridge2 = pow(clamp(1.0 - w2.y * 2.2, 0.0, 1.0), 3.0);
-  return clamp((ridge1 + ridge2) * 0.65 + (1.0 - min(w1.x, w2.x)) * 0.18, 0.0, 1.4);
+  vec2 q = p * 0.13;
+  // Smooth organic refraction warp so light patterns undulate naturally
+  vec2 warp = vec2(
+    sin(q.y * 0.72 + t * 0.85) + 0.55 * sin(q.x * 0.43 - t * 0.62),
+    cos(q.x * 0.68 - t * 0.78) + 0.55 * cos(q.y * 0.47 + t * 0.58)
+  ) * 0.62;
+  vec2 uv1 = q + warp * 0.45 + vec2(t * 0.24, -t * 0.18);
+  vec2 uv2 = mat2(0.766, 0.643, -0.643, 0.766) * q * 1.37 - warp * 0.35 + vec2(-t * 0.19, t * 0.22);
+
+  // Softly focused wave-crest interference bands
+  float a1 = abs(sin(uv1.x * 1.65 + sin(uv1.y * 1.42) * 0.85));
+  float a2 = abs(sin(uv2.x * 1.72 + cos(uv2.y * 1.35) * 0.85));
+  float band1 = pow(clamp(1.0 - a1, 0.0, 1.0), 4.0);
+  float band2 = pow(clamp(1.0 - a2, 0.0, 1.0), 4.0);
+
+  // Subtle dappled Voronoi breakup to keep patterns non-periodic
+  vec2 w = worley2(p * 0.075 + warp * 0.35 + vec2(t * 0.12, -t * 0.10));
+  float web = pow(clamp(1.0 - w.y * 1.65, 0.0, 1.0), 2.8) * 0.45;
+  float lens = smoothstep(0.08, 0.95, band1 * band2 * 3.1 + web * 0.62 + (band1 + band2) * 0.16);
+  // Modulate with macro cloud/wave dapple so caustics breathe organically
+  float dapple = 0.55 + 0.45 * vnoise(p * 0.042 + vec2(t * 0.11, t * 0.07));
+  return clamp(lens * dapple, 0.0, 1.15);
 }
 
 // Crystalline Voronoi glacial refraction caustics inside Glacier Vault.
@@ -244,6 +262,50 @@ vec2 sampleFlowDual(vec2 uv, vec2 flow, float t, float speed, out float phaseBle
     vec2(fbm2Fast(uv1), fbm2Fast(uv1 + vec2(11.3, 7.1))),
     phaseBlend
   );
+}
+
+// Single trochoidal-sharpened directional wave slope contribution.
+vec2 waveOctaveSlope(vec2 p, vec2 dir, float freq, float speed, float amp, float t) {
+  float ph = dot(p, dir) * freq - t * speed;
+  float s = sin(ph);
+  float c = cos(ph);
+  // Slight crest sharpening reminiscent of capillary/gravity Gerstner ripples
+  float slope = (c + 0.32 * cos(2.0 * ph - 0.35)) * amp * freq;
+  return dir * slope + vec2(-dir.y, dir.x) * (s * amp * freq * 0.14);
+}
+
+// 5-octave rotated directional wave & micro-ripple normal perturbation with flow-map advection.
+vec3 evalWaterNormal(vec2 p, vec2 flow, float t, float detail, float choppiness) {
+  float p0 = fract(t * 0.14);
+  float p1 = fract(t * 0.14 + 0.5);
+  float blend = abs(p0 * 2.0 - 1.0);
+  vec2 uv0 = p - flow * (p0 - 0.5) * 44.0;
+  vec2 uv1 = p - flow * (p1 - 0.5) * 44.0;
+
+  vec2 slope0 = vec2(0.0);
+  slope0 += waveOctaveSlope(uv0, normalize(vec2( 0.86,  0.51)), 0.092, 1.35, 0.48, t);
+  slope0 += waveOctaveSlope(uv0, normalize(vec2(-0.42,  0.91)), 0.165, 1.82, 0.30, t);
+  slope0 += waveOctaveSlope(uv0, normalize(vec2( 0.24, -0.97)), 0.295, 2.38, 0.16, t);
+  slope0 += waveOctaveSlope(uv0, normalize(vec2(-0.92, -0.39)), 0.540, 3.05, 0.085, t) * (0.25 + 0.75 * detail);
+  slope0 += waveOctaveSlope(uv0, normalize(vec2( 0.61, -0.79)), 0.960, 3.85, 0.042, t) * detail;
+
+  vec2 slope1 = vec2(0.0);
+  slope1 += waveOctaveSlope(uv1, normalize(vec2( 0.86,  0.51)), 0.092, 1.35, 0.48, t);
+  slope1 += waveOctaveSlope(uv1, normalize(vec2(-0.42,  0.91)), 0.165, 1.82, 0.30, t);
+  slope1 += waveOctaveSlope(uv1, normalize(vec2( 0.24, -0.97)), 0.295, 2.38, 0.16, t);
+  slope1 += waveOctaveSlope(uv1, normalize(vec2(-0.92, -0.39)), 0.540, 3.05, 0.085, t) * (0.25 + 0.75 * detail);
+  slope1 += waveOctaveSlope(uv1, normalize(vec2( 0.61, -0.79)), 0.960, 3.85, 0.042, t) * detail;
+
+  vec2 slope = mix(slope0, slope1, blend);
+
+  // Subtle organic noise micro-ripples to prevent visible parallel wave combs
+  float microPhase = 0.0;
+  vec2 nFlow = sampleFlowDual(p * 0.082, flow * 1.65, t, 0.20, microPhase);
+  vec2 nFine = sampleFlowDual(p * 0.21 + vec2(5.3, -8.1), flow * 2.1, t, 0.28, microPhase);
+  slope += ((nFlow - 0.5) * 0.58 + (nFine - 0.5) * 0.34 * detail);
+
+  float atten = choppiness * (0.28 + 0.72 * detail);
+  return normalize(vec3(-slope.x * atten, 1.0, -slope.y * atten));
 }
 `;
 
@@ -463,34 +525,35 @@ vec3 computeClouds(vec3 sky, vec3 ray) {
 
 // Height-stratified volumetric canyon/valley/riverbed exponential fog with
 // drifting FBM density bands and Henyey-Greenstein sun forward-scattering.
+// Keeps foreground/midground ridges crisp while tucking soft mist into deep valleys.
 vec3 computeVolumetricFog(vec3 surfaceCol, vec3 worldPos, vec3 ray, float dist, vec3 skyCol) {
-  float fogRate = atmo == 3 ? 0.00044 : 0.000105;
-  float distFog = 1.0 - exp(-dist * fogRate);
-  float farFade = smoothstep(atmo == 3 ? 1750.0 : 2750.0, 4100.0, dist);
+  float fogRate = atmo == 3 ? 0.00034 : 0.000082;
+  float distFog = (1.0 - exp(-dist * fogRate)) * smoothstep(260.0, 1250.0, dist);
+  float farFade = smoothstep(atmo == 3 ? 1900.0 : 2900.0, 4150.0, dist);
 
-  // Height-stratified valley mist stronger below y = 105m
-  float hMid = 0.5 * (eye.y + worldPos.y);
-  float heightWeight = exp(-max(0.0, hMid - 12.0) * 0.015);
-  float mistDrift = 0.65 + 0.35 * vnoise(worldPos.xz * 0.0022 + vec2(clock * 0.04, -clock * 0.025));
-  float valleyFog = (1.0 - exp(-dist * 0.00026 * heightWeight * mistDrift)) * 0.42;
+  // Height-stratified valley mist tucked below y = ~68m (leaves peaks crystal clear!)
+  float hSample = min(worldPos.y, 0.35 * eye.y + 0.65 * worldPos.y);
+  float heightWeight = exp(-max(0.0, hSample - 10.0) * 0.028);
+  float mistDrift = 0.58 + 0.42 * vnoise(worldPos.xz * 0.0019 + vec2(clock * 0.032, -clock * 0.021));
+  float valleyFog = (1.0 - exp(-max(0.0, dist - 180.0) * 0.00024 * heightWeight * mistDrift)) * 0.36;
 
-  float totalFog = clamp(max(max(distFog, farFade), valleyFog * (atmo == 3 ? 1.2 : 0.85)), 0.0, 1.0);
+  float totalFog = clamp(max(max(distFog, farFade), valleyFog * (atmo == 3 ? 1.15 : 0.78)), 0.0, 1.0);
   vec3 sunDir = computeSkySunDir();
-  float scatter = hgPhase(dot(ray, sunDir), 0.62);
+  float scatter = hgPhase(dot(ray, sunDir), 0.68);
 
-  vec3 fogTint = mix(vec3(0.42, 0.58, 0.78), skyCol, 0.45);
-  vec3 sunGlow = vec3(0.95, 0.74, 0.48) * min(scatter * 0.45, 0.55);
+  vec3 fogTint = mix(vec3(0.32, 0.50, 0.74), skyCol, 0.42);
+  vec3 sunGlow = vec3(0.95, 0.72, 0.44) * min(scatter * 0.38, 0.48);
   if (atmo == 1) {
-    fogTint = mix(vec3(0.76, 0.38, 0.28), skyCol, 0.4);
-    sunGlow = vec3(1.25, 0.62, 0.24) * min(scatter * 0.65, 0.85);
+    fogTint = mix(vec3(0.68, 0.32, 0.24), skyCol, 0.38);
+    sunGlow = vec3(1.22, 0.58, 0.22) * min(scatter * 0.58, 0.75);
   } else if (atmo == 3) {
-    fogTint = mix(vec3(0.16, 0.21, 0.26), skyCol, 0.5);
-    sunGlow = vec3(0.08, 0.11, 0.14);
+    fogTint = mix(vec3(0.14, 0.19, 0.24), skyCol, 0.48);
+    sunGlow = vec3(0.07, 0.10, 0.13);
   } else if (atmo == 2 || atmo == 4 || night > 0.5) {
-    fogTint = mix(vec3(0.032, 0.068, 0.13), skyCol, 0.6);
-    sunGlow = vec3(0.08, 0.14, 0.28) * min(scatter * 0.35, 0.25);
+    fogTint = mix(vec3(0.024, 0.056, 0.115), skyCol, 0.58);
+    sunGlow = vec3(0.06, 0.12, 0.24) * min(scatter * 0.30, 0.22);
   }
-  vec3 finalFog = mix(fogTint + sunGlow * (1.0 - farFade * 0.6), skyCol, smoothstep(1600.0, 3600.0, dist));
+  vec3 finalFog = mix(fogTint + sunGlow * (1.0 - farFade * 0.65), skyCol, smoothstep(1850.0, 3850.0, dist));
   return mix(surfaceCol, finalFog, totalFog);
 }
 `;
