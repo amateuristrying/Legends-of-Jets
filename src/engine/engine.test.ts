@@ -10,6 +10,8 @@ import {
   GLACIER_VAULT,
   glacierDensity,
   getTerrainRevision,
+  nearbyRefuelStations,
+  nearestRefuelPoint,
   planes,
   pruneTrail,
   recordTrailSample,
@@ -28,6 +30,9 @@ import {
   WING_Y_OFFSET,
   WINGTIP_OFFSETS,
   wingtipPositions,
+  WORLD_REFUEL_COOLDOWN,
+  WORLD_REFUEL_SPACING,
+  worldRefuelStationAt,
 } from './world';
 import { getLandmarkChunks } from './landmarks';
 import { interpolateFlight, newFlight, SIM_STEP, stepFlight } from './flight';
@@ -915,5 +920,61 @@ describe('Legends of Jets v1.0 Engine', () => {
     expect(isPlaneUnlocked(3, reset)).toBe(false);
     expect(isPlaneUnlocked(4, reset)).toBe(false);
     expect(isPlaneUnlocked(0, reset)).toBe(true);
+  });
+
+  it('generates procedural world refuel outposts across the map and restores roaming aircraft', () => {
+    expect(worldRefuelStationAt(0, 0, 0)).toBeNull();
+    for (const map of [0, 1, 2]) {
+      const farX = 11000;
+      const farZ = -13200;
+      const stations = nearbyRefuelStations(farX, farZ, map, WORLD_REFUEL_SPACING * 1.8);
+      expect(stations.length).toBeGreaterThanOrEqual(4);
+      for (const s of stations) {
+        expect(s.pos[1]).toBeGreaterThanOrEqual(terrainHeight(s.pos[0], s.pos[2], map) + 100);
+        expect(solidAt(s.pos[0], s.pos[1], s.pos[2], map, 20)).toBe(false);
+      }
+
+      const target = stations[0];
+      const nearest = nearestRefuelPoint([target.pos[0] + 50, target.pos[1], target.pos[2]], map);
+      expect(nearest.isCentral).toBe(false);
+      expect(nearest.id).toBe(target.id);
+
+      const flight = newFlight(0, [...target.pos]);
+      const mission = createMission('endless', flight, { map });
+      flight.fuel = 5;
+      flight.lowFuel = true;
+      flight.flameout = true;
+      flight.hull = 30;
+      mission.arms.missiles = 0;
+      mission.arms.rockets = 0;
+      mission.arms.flaresLeft = 0;
+      mission.arms.heat = 1;
+      mission.arms.overheated = true;
+
+      const prevPos: [number, number, number] = [target.pos[0] - 90, target.pos[1], target.pos[2]];
+      flight.pos = [target.pos[0] + 90, target.pos[1], target.pos[2]];
+      const ev = stepMission(mission, flight, IDLE, map, SIM_STEP, undefined, prevPos);
+      expect(ev.rearmed).toBe(true);
+      expect(flight.fuel).toBe(flight.maxFuel);
+      expect(flight.lowFuel).toBe(false);
+      expect(flight.flameout).toBe(false);
+      expect(flight.hull).toBe(flight.maxHull);
+      expect(mission.arms.missiles).toBe(mission.arms.maxMissiles);
+      expect(mission.arms.rockets).toBe(mission.arms.maxRockets);
+      expect(mission.arms.flaresLeft).toBe(mission.arms.maxFlares);
+      expect(mission.arms.overheated).toBe(false);
+      expect(mission.message).toMatch(/REFUEL OUTPOST/i);
+
+      // Cooldown prevents instant re-triggering on the next frame
+      flight.fuel = 20;
+      const ev2 = stepMission(mission, flight, IDLE, map, SIM_STEP, undefined, prevPos);
+      expect(ev2.rearmed).toBe(false);
+
+      // Advance past cooldown -> station is ready again
+      mission.time += WORLD_REFUEL_COOLDOWN + 0.5;
+      const ev3 = stepMission(mission, flight, IDLE, map, SIM_STEP, undefined, prevPos);
+      expect(ev3.rearmed).toBe(true);
+      expect(flight.fuel).toBe(flight.maxFuel);
+    }
   });
 });

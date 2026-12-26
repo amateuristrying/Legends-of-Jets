@@ -345,8 +345,8 @@ export function tickMatch(match, now, dt = STEP) {
       pilot.armory.event++;
     }
 
-    if (rearmThroughRing(pilot.rearmRings, pilot.armory.arms, previousPos, pilot.flight.pos, match.time)) {
-      pilot.armory.message = 'REARM CHECKPOINT • Missiles and flares refilled';
+    if (rearmThroughRing(pilot.rearmRings, pilot.armory.arms, previousPos, pilot.flight.pos, match.time, pilot.flight)) {
+      pilot.armory.message = 'REARM CHECKPOINT • Fuel, hull, missiles, rockets and flares refilled';
       pilot.armory.event++;
     }
 

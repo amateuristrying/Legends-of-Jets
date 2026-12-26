@@ -35,6 +35,13 @@ export function stepFlarePattern(
   emit: (pos: Vec3, velocity: Vec3, life: number, size: number) => void
 ): boolean;
 export function createRearmRings(map: number, height: (x: number, z: number, map: number) => number): RearmRing[];
-export function rearmThroughRing(rings: RearmRing[], arms: WeaponsState, previous: Vec3, current: Vec3, now: number): boolean;
+export function rearmThroughRing(
+  rings: RearmRing[],
+  arms: WeaponsState,
+  previous: Vec3,
+  current: Vec3,
+  now: number,
+  flight?: FlightState
+): boolean;
 
 export function chaseFraming(flight: FlightState, aspect: number): { distance: number; rise: number; lift: number; fov: number };

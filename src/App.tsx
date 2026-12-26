@@ -26,6 +26,7 @@ import {
   GLACIER_VAULT,
   height,
   maps,
+  nearbyRefuelStations,
   planes,
   pruneTrail,
   recordTrailSample,
@@ -1263,12 +1264,35 @@ export const App: React.FC = () => {
         }
 
         // 3D Central Volcano Refuel & Rearm Beacon (all maps & modes)
-        if (!composing && m.mode !== 'timetrial') objects.push({
-          kind: 'refuel',
-          pos: centralRefuelPosition(curMap),
-          scale: 1,
-          size: 3.8,
-        });
+        if (!composing && m.mode !== 'timetrial') {
+          objects.push({
+            kind: 'refuel',
+            pos: centralRefuelPosition(curMap),
+            scale: 1,
+            size: 3.8,
+          });
+          // Procedural world aerial refuel outposts (ring + glowing core beacon)
+          const readyMap = m.worldRefuelReadyAt;
+          for (const station of nearbyRefuelStations(pose.pos[0], pose.pos[2], curMap, 3400)) {
+            const ready = (readyMap?.[station.id] ?? 0) <= m.time;
+            objects.push({
+              kind: 'refuel',
+              pos: station.pos,
+              scale: ready ? 0.95 : 0.65,
+              size: ready ? 3.9 : 2.2,
+              opacity: ready ? 1 : 0.35,
+            });
+            objects.push({
+              kind: 'rearm',
+              pos: station.pos,
+              yaw: station.yaw,
+              tint: ready ? [0.24, 1.0, 0.86] : [0.32, 0.48, 0.46],
+              scale: station.radius / 28,
+              size: ready ? 4.4 : 2.4,
+              opacity: ready ? 0.96 : 0.25,
+            });
+          }
+        }
         // 3D Escort Extraction Zone beacon (Level 9)
         if (!composing && m.extractionPos) {
           objects.push({
@@ -1301,8 +1325,15 @@ export const App: React.FC = () => {
         }
         for (const ring of composing || m.mode === 'timetrial' ? [] : m.rearmRings) {
           const ready = ring.readyAt <= m.time;
-          objects.push({ kind: 'rearm', pos: ring.pos, yaw: ring.yaw,
-            scale: ring.radius / 28, size: ready ? 4.3 : 2.4 });
+          objects.push({
+            kind: 'rearm',
+            pos: ring.pos,
+            yaw: ring.yaw,
+            tint: ready ? undefined : [0.35, 0.5, 0.48],
+            scale: ring.radius / 28,
+            size: ready ? 4.3 : 2.4,
+            opacity: ready ? 1 : 0.26,
+          });
         }
         if (m.phase === 'relay') {
           for (const rel of RELAYS) {
@@ -1853,8 +1884,8 @@ export const App: React.FC = () => {
               {hud.flameout ? 'ENGINE FLAMEOUT' : 'BINGO FUEL'}
               <span>
                 {hud.flameout
-                  ? 'NO THRUST · GLIDE TO THE CENTRAL DEPOT TO REFUEL'
-                  : 'FUEL BELOW 20% · FLY THROUGH THE CENTRAL DEPOT'}
+                  ? 'NO THRUST · GLIDE TO THE NEAREST REFUEL STATION'
+                  : 'FUEL BELOW 20% · FLY THROUGH THE NEAREST REFUEL STATION'}
               </span>
             </div>
           )}

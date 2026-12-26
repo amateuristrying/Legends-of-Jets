@@ -191,8 +191,17 @@ export function createRearmRings(map, height) {
   }));
 }
 
-export function rearmThroughRing(rings, arms, previous, current, now) {
-  if (arms.missiles >= arms.maxMissiles && arms.flaresLeft >= arms.maxFlares) return false;
+export function rearmThroughRing(rings, arms, previous, current, now, flight) {
+  const needsMissiles = arms.missiles < arms.maxMissiles;
+  const needsFlares = arms.flaresLeft < arms.maxFlares;
+  const needsRockets = Number.isFinite(arms.maxRockets) && (arms.rockets ?? 0) < arms.maxRockets;
+  const needsHeat = (arms.heat ?? 0) > 0 || Boolean(arms.overheated);
+  const needsFuel = Boolean(
+    flight &&
+      ((Number.isFinite(flight.maxFuel) && flight.fuel < flight.maxFuel) || flight.lowFuel || flight.flameout)
+  );
+  const needsHull = Boolean(flight && Number.isFinite(flight.maxHull) && flight.hull < flight.maxHull);
+  if (!needsMissiles && !needsFlares && !needsRockets && !needsHeat && !needsFuel && !needsHull) return false;
   for (const ring of rings) {
     if (ring.readyAt > now) continue;
     const normal = heading(ring.yaw, 0);
@@ -206,6 +215,15 @@ export function rearmThroughRing(rings, arms, previous, current, now) {
     if (x * x + y * y + z * z > ring.radius ** 2) continue;
     arms.missiles = arms.maxMissiles;
     arms.flaresLeft = arms.maxFlares;
+    if (Number.isFinite(arms.maxRockets)) arms.rockets = arms.maxRockets;
+    if ('heat' in arms) arms.heat = 0;
+    if ('overheated' in arms) arms.overheated = false;
+    if (flight) {
+      if (Number.isFinite(flight.maxFuel)) flight.fuel = flight.maxFuel;
+      if ('lowFuel' in flight) flight.lowFuel = false;
+      if ('flameout' in flight) flight.flameout = false;
+      if (Number.isFinite(flight.maxHull)) flight.hull = flight.maxHull;
+    }
     ring.readyAt = now + REARM_COOLDOWN;
     return true;
   }

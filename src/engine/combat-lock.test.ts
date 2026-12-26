@@ -155,4 +155,32 @@ describe('Combat targeting and support', () => {
       expect(pass(0).rearmed).toBe(true);
     }
   });
+
+  it('refills rockets, cools gun heat, repairs hull, and restores fuel even when missiles and flares are full', () => {
+    const flight = newFlight(0);
+    const mission = createMission('endless', flight, { map: 2 });
+    const ring = mission.rearmRings[0];
+    const normal = [Math.sin(ring.yaw), 0, Math.cos(ring.yaw)];
+    const point = (offset: number): Vec3 => [
+      ring.pos[0] + normal[0] * offset, ring.pos[1], ring.pos[2] + normal[2] * offset,
+    ];
+    mission.arms.missiles = mission.arms.maxMissiles;
+    mission.arms.flaresLeft = mission.arms.maxFlares;
+    mission.arms.rockets = 0;
+    mission.arms.heat = 0.9;
+    mission.arms.overheated = true;
+    flight.fuel = 12;
+    flight.lowFuel = true;
+    flight.flameout = false;
+    flight.hull = 40;
+    flight.pos = point(12);
+    const ev = stepMission(mission, flight, idle, 2, dt, view, point(-12));
+    expect(ev.rearmed).toBe(true);
+    expect(mission.arms.rockets).toBe(mission.arms.maxRockets);
+    expect(mission.arms.heat).toBe(0);
+    expect(mission.arms.overheated).toBe(false);
+    expect(flight.fuel).toBe(flight.maxFuel);
+    expect(flight.lowFuel).toBe(false);
+    expect(flight.hull).toBe(flight.maxHull);
+  });
 });

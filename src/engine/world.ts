@@ -237,11 +237,87 @@ export function recordTrailSample(
 export const VOLCANO = { x: 0, z: 0, radius: 360, tunnelAltitude: 137 };
 export const GLACIER_VAULT = { x: 0, z: 0, radius: 330, tunnelAltitude: 124 };
 export const CENTRAL_REFUEL_RADIUS = 54;
+export const WORLD_REFUEL_SPACING = 2200;
+export const WORLD_REFUEL_RADIUS = 72;
+export const WORLD_REFUEL_COOLDOWN = 12;
+
+export interface RefuelStation {
+  id: string;
+  pos: Vec3;
+  yaw: number;
+  radius: number;
+  isCentral?: boolean;
+}
 
 export function centralRefuelPosition(map: number): Vec3 {
   if (map === 2) return [0, 94, 0];
   const landmark = map === 1 ? GLACIER_VAULT : VOLCANO;
   return [landmark.x, landmark.tunnelAltitude, landmark.z];
+}
+
+function stationHash2D(ix: number, iz: number): number {
+  let n = (Math.imul(ix, 374761393) + Math.imul(iz, 668265263)) | 0;
+  n = Math.imul(n ^ (n >>> 13), 1274126177) | 0;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+export function worldRefuelStationAt(cx: number, cz: number, map: number): RefuelStation | null {
+  if (cx === 0 && cz === 0) return null;
+  const m = mapIndex(map);
+  const seedX = cx * 37 + m * 173 + 11;
+  const seedZ = cz * 53 + m * 97 + 29;
+  const jitterX = (stationHash2D(seedX, seedZ) * 2 - 1) * (WORLD_REFUEL_SPACING * 0.25);
+  const jitterZ = (stationHash2D(seedZ + 41, seedX - 19) * 2 - 1) * (WORLD_REFUEL_SPACING * 0.25);
+  const x = cx * WORLD_REFUEL_SPACING + jitterX;
+  const z = cz * WORLD_REFUEL_SPACING + jitterZ;
+  let y = Math.max(220, terrainHeight(x, z, m) + 125);
+  let tries = 0;
+  while (solidAt(x, y, z, m, 36) && tries < 8) {
+    y += 42;
+    tries++;
+  }
+  const yaw = stationHash2D(cx * 19 + 7, cz * 29 + m * 61) * Math.PI * 2;
+  return { id: `${cx}:${cz}`, pos: [x, y, z], yaw, radius: WORLD_REFUEL_RADIUS };
+}
+
+export function nearbyRefuelStations(x: number, z: number, map: number, range = 3800): RefuelStation[] {
+  const minCx = Math.floor((x - range) / WORLD_REFUEL_SPACING);
+  const maxCx = Math.floor((x + range) / WORLD_REFUEL_SPACING);
+  const minCz = Math.floor((z - range) / WORLD_REFUEL_SPACING);
+  const maxCz = Math.floor((z + range) / WORLD_REFUEL_SPACING);
+  const stations: RefuelStation[] = [];
+  for (let cx = minCx; cx <= maxCx; cx++) {
+    for (let cz = minCz; cz <= maxCz; cz++) {
+      const station = worldRefuelStationAt(cx, cz, map);
+      if (!station) continue;
+      if (Math.hypot(station.pos[0] - x, station.pos[2] - z) > range) continue;
+      stations.push(station);
+    }
+  }
+  stations.sort(
+    (a, b) =>
+      Math.hypot(a.pos[0] - x, a.pos[2] - z) - Math.hypot(b.pos[0] - x, b.pos[2] - z)
+  );
+  return stations;
+}
+
+export function nearestRefuelPoint(
+  pos: Vec3,
+  map: number,
+  isReady: (id: string) => boolean = () => true
+): { id: string; pos: Vec3; isCentral: boolean } {
+  const central = centralRefuelPosition(map);
+  let best = { id: 'central', pos: central, isCentral: true };
+  let bestDist = dist3(pos, central);
+  for (const station of nearbyRefuelStations(pos[0], pos[2], map, 4800)) {
+    if (!isReady(station.id)) continue;
+    const d = dist3(pos, station.pos);
+    if (d < bestDist) {
+      best = { id: station.id, pos: station.pos, isCentral: false };
+      bestDist = d;
+    }
+  }
+  return best;
 }
 
 export const TERRAIN_SIZE = 4096;

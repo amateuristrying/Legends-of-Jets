@@ -2,7 +2,7 @@ import { formAmbush, stepAmbush } from '../../shared/dead-air.js';
 import { powerGates, outOfRange, type Power } from './powers';
 import { collectPower, crossesGate, crewPowerGates } from '../../shared/power-rules.js';
 export { crossesGate } from '../../shared/power-rules.js';
-import { APPROACH_SECONDS, battleSpawn, createRearmRings, DIFFICULTY_LABELS, rearmThroughRing, type LockView } from '../../shared/combat-rules.js';
+import { APPROACH_SECONDS, battleSpawn, createRearmRings, DIFFICULTY_LABELS, hitSegment, rearmThroughRing, type LockView } from '../../shared/combat-rules.js';
 import type {
   AircraftEntity,
   BotDifficulty,
@@ -27,10 +27,12 @@ import {
   forward,
   GLACIER_VAULT,
   height,
+  nearbyRefuelStations,
   norm,
   scale,
   sub,
   VOLCANO,
+  WORLD_REFUEL_COOLDOWN,
 } from './world';
 import {
   updateTargetLock,
@@ -344,6 +346,7 @@ export function createMission(
     ceilingViolationTime: 0,
     timeLimitRemaining: null,
     refuelCooldown: 0,
+    worldRefuelReadyAt: {},
     triggeredBeats: new Set(),
   };
 
@@ -725,9 +728,44 @@ export function stepMission(
   }
 
   if (flight.death <= 0 && !flight.recovered && mission.phase !== 'complete' && mission.phase !== 'failed' &&
-      rearmThroughRing(mission.rearmRings, mission.arms, previousPos, flight.pos, mission.time)) {
+      rearmThroughRing(mission.rearmRings, mission.arms, previousPos, flight.pos, mission.time, flight)) {
     rearmed = true;
-    tell(mission, 'REARM CHECKPOINT • Missiles and flares refilled');
+    tell(mission, 'REARM CHECKPOINT • Fuel, hull, missiles, rockets and flares refilled');
+  }
+
+  // Procedural world aerial refuel outposts (so pilots can roam across the infinite map)
+  if (
+    flight.death <= 0 &&
+    !flight.recovered &&
+    mission.mode !== 'timetrial' &&
+    mission.phase !== 'complete' &&
+    mission.phase !== 'failed'
+  ) {
+    const readyMap = (mission.worldRefuelReadyAt ??= {});
+    const stationKeys = Object.keys(readyMap);
+    if (stationKeys.length > 64) {
+      for (const k of stationKeys) {
+        if (readyMap[k] <= mission.time) delete readyMap[k];
+      }
+    }
+    for (const station of nearbyRefuelStations(flight.pos[0], flight.pos[2], map, 2400)) {
+      if ((readyMap[station.id] ?? 0) > mission.time) continue;
+      if (!hitSegment(station.pos, previousPos, flight.pos, station.radius)) continue;
+      const freshArms = createWeapons(flight.type, 'full');
+      flight.fuel = flight.maxFuel;
+      flight.lowFuel = false;
+      flight.flameout = false;
+      flight.hull = flight.maxHull;
+      mission.arms.missiles = freshArms.missiles;
+      mission.arms.rockets = freshArms.rockets;
+      mission.arms.flaresLeft = freshArms.flaresLeft;
+      mission.arms.heat = 0;
+      mission.arms.overheated = false;
+      readyMap[station.id] = mission.time + WORLD_REFUEL_COOLDOWN;
+      rearmed = true;
+      tell(mission, 'REFUEL OUTPOST • Fuel 100%, Hull repaired & Weapons rearmed!');
+      break;
+    }
   }
 
   // Ring / Rearm ring collisions
