@@ -237,7 +237,7 @@ export function recordTrailSample(
 export const VOLCANO = { x: 0, z: 0, radius: 360, tunnelAltitude: 137 };
 export const GLACIER_VAULT = { x: 0, z: 0, radius: 330, tunnelAltitude: 124 };
 export const CENTRAL_REFUEL_RADIUS = 54;
-export const WORLD_REFUEL_SPACING = 2200;
+export const WORLD_REFUEL_SPACING = 6600;
 export const WORLD_REFUEL_RADIUS = 72;
 export const WORLD_REFUEL_COOLDOWN = 12;
 
@@ -309,7 +309,7 @@ export function nearestRefuelPoint(
   const central = centralRefuelPosition(map);
   let best = { id: 'central', pos: central, isCentral: true };
   let bestDist = dist3(pos, central);
-  for (const station of nearbyRefuelStations(pos[0], pos[2], map, 4800)) {
+  for (const station of nearbyRefuelStations(pos[0], pos[2], map, 9000)) {
     if (!isReady(station.id)) continue;
     const d = dist3(pos, station.pos);
     if (d < bestDist) {
