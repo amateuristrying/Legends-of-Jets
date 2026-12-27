@@ -12,7 +12,7 @@ function effects() {
   });
   // Older audio nodes return void from connect().
   const node = () => ({ connect: vi.fn(), start: vi.fn(), stop: vi.fn(), frequency: param(), Q: param() });
-  const sources = vi.fn(() => ({ ...node(), playbackRate: param() }));
+  const sources = vi.fn(() => ({ ...node(), buffer: null as AudioBuffer | null, playbackRate: param() }));
   const session = { type: 'auto' };
   class Context {
     state = 'suspended';
@@ -42,8 +42,8 @@ function effects() {
   );
   const audio = new TacticalAudio();
   const context = audio.context as unknown as Context;
-  const fly = (sound = true) =>
-    audio.update(newFlight(0), true, { ...DEFAULT_SETTINGS, sound }, { hasLock: false, agl: 400 });
+  const fly = (sound = true, cockpit = false) =>
+    audio.update(newFlight(0), true, { ...DEFAULT_SETTINGS, sound }, { hasLock: false, agl: 400, cockpit });
   return { audio, context, session, sources, fly };
 }
 
@@ -76,6 +76,49 @@ describe('Flight audio on mobile', () => {
     audio.feedback('gun', DEFAULT_SETTINGS);
     expect(sources.mock.calls.length).toBe(ready + 1);
     expect(sources.mock.results.at(-1)?.value.start).toHaveBeenCalledOnce();
+  });
+
+  it('follows the fastest gun cadence and uses a separate buffer for each launcher', async () => {
+    const { audio, context, sources, fly } = effects();
+    context.state = 'running';
+    fly();
+    await vi.waitFor(() => expect(audio.playSample('rocket', DEFAULT_SETTINGS)).toBe(true));
+    const before = sources.mock.calls.length;
+    for (let i = 0; i < 12; i++) {
+      context.currentTime += .08;
+      audio.feedback('gun', DEFAULT_SETTINGS);
+      audio.feedback('gun', DEFAULT_SETTINGS);
+    }
+    expect(sources.mock.calls.length).toBe(before + 12);
+    const gun = sources.mock.results.at(-1)?.value.buffer;
+    audio.feedback('rocket', DEFAULT_SETTINGS);
+    const rocket = sources.mock.results.at(-1)?.value.buffer;
+    audio.feedback('missile', DEFAULT_SETTINGS);
+    const missile = sources.mock.results.at(-1)?.value.buffer;
+    expect(new Set([gun, rocket, missile, audio.noise]).size).toBe(4);
+  });
+
+  it('changes the weapon perspective smoothly and keeps flybys on the main effects path', async () => {
+    const { audio, context, sources, fly } = effects();
+    context.state = 'running';
+    fly();
+    await vi.waitFor(() => expect(audio.playSample('gun', DEFAULT_SETTINGS)).toBe(true));
+    const trim = sources.mock.results.at(-1)?.value.connect.mock.calls[0][0];
+    const filter = trim.connect.mock.calls[0][0];
+    const level = filter.connect.mock.calls[0][0];
+    const master = level.connect.mock.calls[0][0];
+    expect(level.gain.value).toBeLessThan(1);
+    fly(true, true);
+    fly(true, true);
+    expect(level.gain.setTargetAtTime).toHaveBeenCalledOnce();
+    expect(level.gain.setTargetAtTime.mock.calls[0][0]).toBeGreaterThan(level.gain.value);
+    expect(filter.frequency.setTargetAtTime.mock.calls[0][0]).toBeLessThan(filter.frequency.value);
+    fly();
+    expect(level.gain.setTargetAtTime.mock.calls[1][0]).toBe(level.gain.value);
+    audio.playSample('pass', DEFAULT_SETTINGS);
+    expect(sources.mock.results.at(-1)?.value.connect.mock.calls[0][0].connect).toHaveBeenCalledWith(master);
+    fly(false);
+    expect(master.gain.setTargetAtTime).toHaveBeenLastCalledWith(0, context.currentTime, .017);
   });
 
   it('uses the synthesized gun while samples are loading and respects the effects switch', () => {

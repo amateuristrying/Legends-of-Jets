@@ -19,6 +19,7 @@ export type SoundCue =
 const samples = {
   gun: new URL('../audio/cannon.wav', import.meta.url).href,
   missile: new URL('../audio/launch.wav', import.meta.url).href,
+  rocket: new URL('../audio/rocket.wav', import.meta.url).href,
   pass: new URL('../audio/flyby.wav', import.meta.url).href,
 };
 type Sample = keyof typeof samples;
@@ -27,6 +28,9 @@ export class TacticalAudio {
   private clips = new Map<Sample, AudioBuffer>();
   private sampleAbort = new AbortController();
   private effects: GainNode;
+  private weaponFilter: BiquadFilterNode;
+  private weaponLevel: GainNode;
+  private cockpit = false;
   private lastGun = -1;
   private primed = false;
   context: AudioContext;
@@ -53,6 +57,7 @@ export class TacticalAudio {
 
     // Keep transients clear of the continuous engine bed, even during a burst.
     this.effects = ctx.createGain();
+    this.effects.gain.value = 0;
     const compressor = ctx.createDynamicsCompressor();
     compressor.threshold.value = -14;
     compressor.ratio.value = 4;
@@ -60,6 +65,16 @@ export class TacticalAudio {
     compressor.release.value = .13;
     this.effects.connect(compressor);
     compressor.connect(ctx.destination);
+    // One shared path for weapon fire. Flybys and warnings keep their own tone.
+    this.weaponFilter = ctx.createBiquadFilter();
+    this.weaponFilter.type = 'lowpass';
+    this.weaponFilter.Q.value = -3;
+    this.weaponFilter.frequency.value = 3800;
+    this.weaponLevel = ctx.createGain();
+    this.weaponLevel.gain.value = .6;
+    this.weaponFilter.connect(this.weaponLevel);
+    this.weaponLevel.connect(this.effects);
+
     for (const key of Object.keys(samples) as Sample[]) {
       fetch(samples[key], { signal: this.sampleAbort.signal }).then(res => {
         if (!res.ok) throw Error(res.statusText);
@@ -146,7 +161,7 @@ export class TacticalAudio {
     source.playbackRate.value = rate;
     trim.gain.value = gain;
     source.connect(trim);
-    trim.connect(this.effects);
+    trim.connect(key === 'pass' ? this.effects : this.weaponFilter);
     source.onended = () => {
       source.disconnect();
       trim.disconnect();
@@ -160,18 +175,20 @@ export class TacticalAudio {
     const now = ctx.currentTime;
     if (ctx.state !== 'running' || !settings.sound) return;
 
+    const weapon = kind === 'gun' || kind === 'missile' || kind === 'rocket';
     if (kind === 'gun') {
+      // Suppress duplicate updates without imposing a fixed burst rate on the jets.
       if (now - this.lastGun < .045) return;
       this.lastGun = now;
-      if (this.playSample('gun', settings, .93 + Math.random() * .12, 1.22)) return;
+      if (this.playSample('gun', settings, .97 + Math.random() * .06, .43)) return;
     }
-    if (kind === 'missile' && this.playSample('missile', settings, .98, 1.15)) return;
-    if (kind === 'rocket' && this.playSample('missile', settings, 1.39, .85)) return;
+    if (kind === 'missile' && this.playSample('missile', settings, 1, .62)) return;
+    if (kind === 'rocket' && this.playSample('rocket', settings, 1, .54)) return;
 
     const cues: Record<SoundCue, [number, number, number, 'noise' | OscillatorType]> = {
       gun: [1250, 0.07, 0.14, 'noise'],
-      missile: [290, 0.26, 0.27, 'sawtooth'],
-      rocket: [190, 0.2, 0.24, 'sawtooth'],
+      missile: [950, 0.62, 0.32, 'noise'],
+      rocket: [1550, 0.34, 0.26, 'noise'],
       flare: [550, 0.19, 0.16, 'noise'],
       hit: [110, 0.22, 0.28, 'noise'],
       kill: [740, 0.28, 0.22, 'sine'],
@@ -187,16 +204,21 @@ export class TacticalAudio {
     const [frequency, duration, volume, type] = cues[kind];
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, settings.volume * volume), now + 0.012);
+    // The weapon path already applies SFX volume, including while samples load.
+    const peak = weapon ? volume : settings.volume * volume;
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, peak), now + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    gain.connect(ctx.destination);
+    gain.connect(weapon ? this.weaponFilter : ctx.destination);
 
     if (type === 'noise') {
       const source = ctx.createBufferSource();
       source.buffer = this.noise;
       const filter = ctx.createBiquadFilter();
       filter.type = 'bandpass';
-      filter.frequency.value = frequency;
+      if (kind === 'missile' || kind === 'rocket') {
+        filter.frequency.setValueAtTime(frequency, now);
+        filter.frequency.exponentialRampToValueAtTime(350, now + duration);
+      } else filter.frequency.value = frequency;
       filter.Q.value = kind === 'boom' ? 0.5 : 0.85;
       source.connect(filter);
       filter.connect(gain);
@@ -235,12 +257,20 @@ export class TacticalAudio {
     opts: {
       hasLock: boolean;
       agl: number;
+      cockpit: boolean;
     }
   ): void {
     // Avoid queuing hundreds of gain ramps against a stopped audio clock.
     if (this.context.state !== 'running') return;
     const now = this.context.currentTime;
     this.effects.gain.setTargetAtTime(playing && settings.sound ? settings.volume : 0, now, .017);
+
+    if (this.cockpit !== opts.cockpit) {
+      this.cockpit = opts.cockpit;
+      // Quieter at a distance, more low-mid weight through the cockpit canopy.
+      this.weaponLevel.gain.setTargetAtTime(this.cockpit ? .85 : .6, now, .08);
+      this.weaponFilter.frequency.setTargetAtTime(this.cockpit ? 2400 : 3800, now, .08);
+    }
 
     const spec = flight ? (planes[flight.type] ?? planes[0]) : planes[0];
     const active = playing && Boolean(flight) && settings.sound && (flight?.death ?? 1) <= 0;

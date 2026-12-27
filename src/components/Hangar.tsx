@@ -7,7 +7,6 @@ import { DIFFICULTY_LABELS } from '../../shared/combat-rules.js';
 
 const icons = {
   help: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2M12 17v.2',
-  story: 'M12 7Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 7v13',
   fly: 'M12 2 14 9 22 15V17L14 14 13 19 16 21V22L12 21 8 22V21L11 19 10 14 2 17V15L10 9Z',
   fleet: 'M2 18V8L12 3 22 8V18 M6 18V10H18V18 M6 14H18 M6 18H18',
   log: 'M5 3H19V21H5Z M9 8H15 M9 12H15 M9 16H12 M3 7H6 M3 12H6 M3 17H6',
@@ -43,7 +42,7 @@ function Icon({ name }: { name: keyof typeof icons }) {
     </svg>
   );
 }
-export const modeNames = ['Survival', 'Free Flight', 'Superpowers', 'Time Trials', 'Team Battle'] as const;
+export const modeNames = ['Survival', 'Free Flight', 'Story', 'Time Trials', 'Team Battle'] as const;
 interface Props {
   aircraft: PlaneSpec;
   livery: number;
@@ -55,7 +54,7 @@ interface Props {
   superpowers: boolean;
   configure: (patch: Partial<Pick<GameSettings, 'botDifficulty' | 'superpowers'>>) => void;
   open: (
-    panel: 'fullscreen' | 'help' | 'pilotlog' | 'maps' | 'planes' | 'settings' | 'campaign' | 'skirmish' | 'powers' | 'timetrial' | 'crew'
+    panel: 'fullscreen' | 'help' | 'pilotlog' | 'maps' | 'planes' | 'settings' | 'crew'
   ) => void;
   play: () => void;
   cycle: (dir: number) => void;
@@ -91,9 +90,7 @@ export function Hangar({
 }: Props) {
   const audioAction = unlockMusic ? 'Play music' : sound ? 'Mute audio' : 'Enable audio';
   const [name, model] = aircraft.name.split(' ');
-  const dedicated = modeNames[mode] === 'Superpowers';
   const hasBots = modeNames[mode] !== 'Time Trials' && modeNames[mode] !== 'Free Flight';
-  const powersEnabled = dedicated || superpowers;
   const drag = useRef<{ id: number; x: number } | null>(null);
   const stats = [
     ['speed', 'Speed', aircraft.speed, 128],
@@ -109,7 +106,6 @@ export function Hangar({
             <Icon name="fly" />
             Fly
           </span>
-          <button onClick={() => open('campaign')}><Icon name="story" />Story</button>
           <button onClick={() => open('planes')}>
             <Icon name="fleet" />
             Aircraft
@@ -231,7 +227,7 @@ export function Hangar({
           <i />
           <div className="flight-options" role="group" aria-label="Flight options">
             {hasBots && (
-              <label className="bot-choice" title="Auto follows the mission or wave. Team Battle and Superpowers default to Medium.">
+              <label className="bot-choice" title="Auto follows the mission or wave. Team Battle defaults to Medium.">
                 <span>Bots</span>
                 <select aria-label="Bot difficulty" value={botDifficulty}
                   onChange={e => configure({botDifficulty: e.target.value as GameSettings['botDifficulty']})}>
@@ -243,11 +239,11 @@ export function Hangar({
                 <Icon name="right" />
               </label>
             )}
-            <button className="power-choice" role="switch" aria-label="Superpowers" aria-checked={powersEnabled}
-              disabled={dedicated} onClick={() => configure({superpowers: !superpowers})}
-              title={dedicated ? 'Always on in Superpowers mode' : 'Cyan for Turbo, purple for Invisibility, gold for Immortality'}>
+            <button className="power-choice" role="switch" aria-label="Superpowers" aria-checked={superpowers}
+              onClick={() => configure({superpowers: !superpowers})}
+              title="Cyan for Turbo, purple for Invisibility, gold for Immortality">
               Superpowers
-              {dedicated ? <b>Always on</b> : <span className="power-track" aria-hidden="true" />}
+              <span className="power-track" aria-hidden="true" />
             </button>
           </div>
           <button className="deck-map" onClick={() => open('maps')} title="Free flight and survival map">
@@ -262,7 +258,7 @@ export function Hangar({
           {modeNames.map((label, i) => (
             <button
               key={label}
-              className={'mode art-' + [3, 4, 5, 2, 1][i]}
+              className="mode"
               aria-pressed={i === mode}
               onClick={() => (i === mode ? play() : selectMode(i))}
             >

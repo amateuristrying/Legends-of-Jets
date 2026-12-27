@@ -30,7 +30,7 @@ export const CampaignModal: React.FC<Props> = ({ pilotLog, settings, onLaunchLev
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+      <div className="modal-panel campaign-panel" onClick={(e) => e.stopPropagation()}>
         <button className="close-btn" aria-label="Close dialog" onClick={onClose}>
           ×
         </button>
@@ -61,6 +61,7 @@ export const CampaignModal: React.FC<Props> = ({ pilotLog, settings, onLaunchLev
             return (
               <button
                 key={lvl.id}
+                aria-pressed={selected.id === lvl.id}
                 className={`level-card ${selected.id === lvl.id ? 'selected' : ''}`}
                 onClick={() => setSelectedId(lvl.id)}
               >
@@ -70,10 +71,8 @@ export const CampaignModal: React.FC<Props> = ({ pilotLog, settings, onLaunchLev
                   </span>
                   {rec?.completed && <span className="rank-badge">RANK {rec.rank}</span>}
                 </div>
-                <strong style={{ fontFamily: 'Archivo', fontSize: 22 }}>
-                  {lvl.title}
-                </strong>
-                <small style={{ color: '#9ab6c2', fontSize: 11 }}>
+                <strong>{lvl.title}</strong>
+                <small>
                   {maps[lvl.map].name} · {lvl.objectiveLabel}
                 </small>
               </button>
@@ -82,7 +81,7 @@ export const CampaignModal: React.FC<Props> = ({ pilotLog, settings, onLaunchLev
         </div>
 
         {selected && (
-          <div className="briefing-box">
+          <div className="briefing-box" key={selected.id}>
             <div className="level-head" style={{ marginBottom: 6 }}>
               <span>
                 {selected.actName} · MISSION {String(selected.id).padStart(2, '0')}

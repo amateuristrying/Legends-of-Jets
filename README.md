@@ -15,10 +15,10 @@ These previews use the game’s aircraft and terrain rendered offscreen with the
 Drag the aircraft to inspect it. Use the arrows to cycle through your unlocked fleet. Each plane remembers its own livery. The hangar and flight renderer share the same WebGL2 aircraft geometry, including reflective glass, wing panels and animated exhaust.
 
 - Choose **Bots** in the hangar for modes with opponents. **Auto** keeps the normal difficulty progression. **Easy**, **Medium**, **Hard** and **Legend** set a fixed level across waves and retries.
-- Turn **Superpowers** on for Campaign, Team Battle, Time Trials, Survival or Free Flight. The hangar remembers both settings. The three-wave Superpowers mode always has hoops, even if the switch is off elsewhere.
+- Turn **Superpowers** on for Campaign, Team Battle, Time Trials, Survival or Free Flight. The hangar remembers both settings.
 - Crew hosts can choose powers and bot difficulty when creating a match. Everyone plays by the host’s rules. Hoops are spread at least 480 m apart and recharge independently for each pilot. Powered Time Trials have separate records and splits.
-- **Survival** is selected on launch. The other cards are **Free Flight**, **Superpowers**, **Time Trials** and **Team Battle**. Open **Story** for the campaign, or **Help** for controls, settings and Crew invitations. The hangar cycles between day and night independently of your flight weather.
-- In Survival, Team Battle, Superpowers, Crew and open combat story missions, both sides start in opposite corners. Fly into position during the ten-second approach. Guided missiles can lock within 3 km. Rockets fly straight for up to 3.6 km, so lead a moving target.
+- **Survival** is selected on launch. The other cards are **Free Flight**, **Story**, **Time Trials** and **Team Battle**. Select **Story** and press **Play** for the campaign. Open **Help** for controls, settings and Crew invitations. The hangar cycles between day and night independently of your flight weather.
+- In Survival, Team Battle, Crew and open combat story missions, both sides start in opposite corners. Fly into position during the ten-second approach. Guided missiles can lock within 3 km. Rockets fly straight for up to 3.6 km, so lead a moving target.
 - In Story mission 1, watch the incoming contacts on radar. On your first encounter, the game pauses for one second, then slows down. Turn left or right and release a flare when the missile is within 640 m.
 - On touch screens, the Fire button fills red as the cannon heats up. Solid red means the gun must cool down. A red tint on either ordnance button means that weapon is empty.
 - For a first flight, try **Time Trials → Skyline Sprint**. Fly through ten gold gates above Ember Canyon. White gates show upcoming turns. Each split compares against the corresponding checkpoint in your fastest completed run.
@@ -29,7 +29,7 @@ Drag the aircraft to inspect it. Use the arrows to cycle through your unlocked f
 - Tap the launcher below **Fire** to fire the selected weapon. The circular arrows switch between **RKT** (unguided rockets) and **MSL** (guided missiles) without firing. Both controls show remaining ammo. Wait for the missile button to turn green before launching.
 - Every player starts with **6 rockets and 2 missiles** in solo and Crew. A depot fills your aircraft to the capacities below.
 - The background track by vanagas starts in the hangar, loops, and plays more quietly in flight. On phones, rotate to landscape first. If autoplay is blocked, tap anywhere or press a key. Returning to portrait or switching tabs pauses the music without resetting your place.
-- Adjust **Music volume** and **SFX Volume** separately in Settings. The web version streams the music as stereo AAC. The offline HTML includes the recording and sound effects.
+- Adjust **Music volume** and **SFX Volume** separately in Settings. Cannon fire follows each jet’s firing rate. Rockets have a short launch sound and missiles have a longer motor fade. Weapons sound quieter in chase view. The web version streams the music as stereo AAC. The offline HTML includes the recording and sound effects.
 - In a solo session, press **Escape** or **Pause** for restart and **Photo mode**. Drag to orbit, adjust zoom and tilt, and choose **Save PNG** for a frame without the HUD. The flight stays paused when you leave photo mode.
 - New pilots start with **Auto** render detail. It adjusts the 3D buffer between 640 and 1920 pixels wide, within display limits. The HUD renders separately. Existing manual preferences are kept.
 
@@ -41,7 +41,7 @@ Open the region selector above the mode cards. The numbered relief charts match 
 - **Ember Canyon** features Copper Relay, the Echo Array satellite dish and a steel bridge at Red Narrows. Ashmouth Caldera has four volcanic tunnels.
 - **Frostline Reach** features Winterhold Castle above Glacier Vault, Northwatch lighthouse and Polar Station. The open castle courtyard leads into the vault skylight.
 - **Verdant Vale** follows the Alder River past Canopy Labs and two forest relay towers. Choose **Launch Alder River Run** for an 85 m approach under the 1,060 m suspension bridge. Bank right after passing the deck to follow the river.
-- All three regions support Free Flight, Survival, Team Battle, Superpowers and Crew. Campaign missions and Time Trials keep their original locations.
+- All three regions support Free Flight, Survival, Team Battle and Crew. Campaign missions and Time Trials keep their original locations.
 
 Terrain generation and landmark collision boundaries are shared by the client and Crew server. The browser instances a single pine mesh across the valley and caches a depth map for shadows.
 
@@ -69,11 +69,11 @@ Terrain generation and landmark collision boundaries are shared by the client an
 ### Game Modes
 * **30-Level Campaign (5 Acts)**: *Act I: Dead Air*, *Act II: Northern Crossing*, *Act III: Scorched Horizon*, *Act IV: Arctic Siege*, and *Act V: Legends of the Sky* — spanning 11 mission archetypes including canyon dogfights, Ridge Station defense, tunnel runs, low-ceiling stealth, convoy escort extraction, SEAD ground strikes, relay blitz, survival waves, and 5 distinct Ace Boss encounters (`CINDER-1`, `GLACIER-1`, `PYRE`, `SUBZERO`, `SOVEREIGN`).
 * **Team Battle** supports `1v1`, `1v3`, `2v2`, and `3v3` on all three maps in five weather and lighting presets. Choose Easy, Medium, Hard or Legend. Legend pilots lead their shots, pursue your tail and break away from incoming missiles.
-* **Superpowers** uses the same matchups across three waves. Fly through cyan hoops for Turbo, purple for Invisibility or gold for Immortality. Each lasts seven seconds. Different powers stack and each hoop recharges in 14 seconds. Weapons reload between waves. Invisibility breaks missile guidance and hides you from bots. Immortality absorbs hits and protects against terrain collisions.
+* Enable **Superpowers** with the switch above the mode cards. Fly through cyan hoops for Turbo, purple for Invisibility or gold for Immortality. Each lasts seven seconds. Different powers stack and each hoop recharges in 14 seconds. Invisibility breaks missile guidance and hides you from bots. Immortality absorbs hits and protects against terrain collisions.
 * **Ring Time Trials**: Skyline Sprint and two 8-ring precision circuits through Ashmouth Caldera and Glacier Vault, with personal bests and split times.
 * **Endless Wave Survival**: Escalating hostile waves with mid-air rearm rings and the central volcano depot.
 * **Free Flight (*Endless*)**: Open exploration and practice across all three maps.
-* **Pilot recovery** shows the ejection, parachute and midair pickup. After a crash in Campaign, Time Trials or Survival, choose Retry or press `Space` to start a fresh run. Free Flight, Team Battle and Superpowers return you to the same sortie with brief spawn protection.
+* **Pilot recovery** shows the ejection, parachute and midair pickup. After a crash in Campaign, Time Trials or Survival, choose Retry or press `Space` to start a fresh run. Free Flight and Team Battle return you to the same sortie with brief spawn protection.
 * **Crew Multiplayer**: Authoritative server simulation (`server/sim/*`) synced across terrain, `[0, 0]` volcano tunnels, all 5 airframes, fuel/refuel, and rockets over WebSockets / Cloudflare Durable Objects.
 
 ---
@@ -175,3 +175,5 @@ To keep `legends-of-jets.pages.dev`, open the Pages project’s **Settings → B
 ## Local assets
 
 The alpine backdrop and flight-mode art are original images bundled under `src/art`. The five aircraft thumbnails are renders of the game meshes. Archivo is bundled under the SIL Open Font License in `public/Archivo-LICENSE.txt`. Standalone builds embed the assets so solo flight works offline. Crew requires its Worker backend.
+
+The cannon mixes a single shot from [Soundscape Library](https://www.youtube.com/shorts/ttN4Nplb8EU) with the original game sound. Rocket and missile launches use separate edits of [VivaldiRelaxation’s rocket effect](https://www.youtube.com/shorts/-4DKgnBQpYk) layered with the original ignition. The three cues are stored as 24 kHz mono PCM and decoded once per audio session.

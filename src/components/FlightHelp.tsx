@@ -18,7 +18,7 @@ export function FlightHelp({ settings, close }: { settings: GameSettings; close:
       'Where should I start?',
       [
         'Try Free Flight to practice. Survival sends waves of enemies. Team Battle offers duels and team fights against bots. In these battles, use the first ten seconds to position yourself and line up a shot.',
-        'Choose Story above the aircraft for the campaign and the guided missile drill. Time Trials records your fastest route through the gates.',
+        'Select Story and press Play to open the campaign. The first mission teaches you how to dodge missiles. Time Trials records your fastest route through the gates.',
       ],
     ],
     [
@@ -40,7 +40,7 @@ export function FlightHelp({ settings, close }: { settings: GameSettings; close:
       'How do bot difficulty and superpowers work?',
       [
         'Auto follows the mission or wave. Choose Easy, Medium, Hard or Legend for a fixed challenge. Harder pilots react sooner and dodge more often.',
-        'Turn on Superpowers before launch or play the dedicated mode. Fly through cyan for turbo, purple for invisibility or gold for invulnerability. Each lasts seven seconds.',
+        'Turn on Superpowers above the mode cards before launch. Fly through cyan for turbo, purple for invisibility or gold for invulnerability. Each lasts seven seconds.',
       ],
     ],
     [

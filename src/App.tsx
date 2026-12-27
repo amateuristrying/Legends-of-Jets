@@ -85,7 +85,6 @@ type ModalId =
   | 'help'
   | 'fullscreen'
   | 'skirmish'
-  | 'powers'
   | 'timetrial'
   | 'pilotlog'
   | 'crew'
@@ -552,7 +551,7 @@ export const App: React.FC = () => {
   );
 
   const openPanel = useCallback((panel: ModalId) => {
-    if (panel === 'skirmish' || panel === 'powers') {
+    if (panel === 'skirmish') {
       const { map, atmosphere, botDifficulty } = settingsRef.current;
       setSkirmishCfg(prev => ({
         ...prev, map, atmosphere,
@@ -566,7 +565,7 @@ export const App: React.FC = () => {
     switch (modeNames[modeIndex]) {
       case 'Survival': return launchMode('survival');
       case 'Free Flight': return launchMode('endless');
-      case 'Superpowers': return openPanel('powers');
+      case 'Story': return openPanel('campaign');
       case 'Time Trials': return openPanel('timetrial');
       case 'Team Battle': return openPanel('skirmish');
     }
@@ -940,7 +939,7 @@ export const App: React.FC = () => {
       rafId = requestAnimationFrame(frame);
       if (blockedRef.current) {
         lastTime = undefined;
-        audioRef.current?.update(null, false, settingsRef.current, {hasLock:false, agl:100});
+        audioRef.current?.update(null, false, settingsRef.current, {hasLock:false, agl:100, cockpit:false});
         return;
       }
       const composing = modalRef.current === 'photo';
@@ -1567,6 +1566,7 @@ export const App: React.FC = () => {
         {
           hasLock: Boolean(missionRef.current?.target),
           agl: aglClearance,
+          cockpit: cockpitOpacity >= .5,
         }
       );
 
@@ -2075,15 +2075,15 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {(modal === 'skirmish' || modal === 'powers') && (
+      {modal === 'skirmish' && (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
             <button className="close-btn" aria-label="Close dialog" onClick={() => setModal(null)}>
               ×
             </button>
-            <span className="eyebrow">{modal === 'powers' ? 'THREE WAVES • WEAPONS RELOAD EACH WAVE' : 'FLY SOLO OR WITH AI WINGMEN'}</span>
-            <h2>{modal === 'powers' ? 'Superpowers' : 'Team Battle'}</h2>
-            {(modal === 'powers' || settings.superpowers) && <div className="power-guide">
+            <span className="eyebrow">FLY SOLO OR WITH AI WINGMEN</span>
+            <h2>Team Battle</h2>
+            {settings.superpowers && <div className="power-guide">
               <p>Fly through a hoop for seven seconds of power. Combine different colors.</p>
               {POWER_NAMES.map(key => <div key={key}>
                 <b style={{color:POWERS[key].color}}>{POWERS[key].name}</b>
@@ -2150,9 +2150,9 @@ export const App: React.FC = () => {
                 ))}
               </div>
             </div>
-            {modal === 'skirmish' && <button className="secondary crew-link" onClick={() => setModal('crew')}>Play with friends in Crew</button>}
+            <button className="secondary crew-link" onClick={() => setModal('crew')}>Play with friends in Crew</button>
             <button className="primary start-dogfight" onClick={() => launchMode(modal, { skirmish: skirmishCfg })}>
-              Launch {modal === 'powers' ? 'Superpowers' : 'Team Battle'}
+              Launch Team Battle
             </button>
           </div>
         </div>

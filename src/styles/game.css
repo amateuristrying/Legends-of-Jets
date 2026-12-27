@@ -400,6 +400,9 @@ p {
   gap: 6px;
 }
 
+.level-card strong {font-size:22px;}
+.level-card small {color:#9ab6c2;font-size:11px;}
+
 .level-card:hover,
 .level-card.selected {
   border-color: var(--orange);
@@ -1155,31 +1158,23 @@ kbd {
 .mode {border:1px solid #b0cef947;background:#071629;}
 .mode:before,.mode:after {content:"";position:absolute;inset:0;z-index:-1;}
 .mode:before {
-  background:var(--sorties-image) 0 0/202% 202%;
+  /* The top right of the existing atlas holds the alpine flight scene. */
+  background:var(--sorties-image) 100% 0/202% 202%;
   transition:transform .4s,opacity .3s;
-  opacity:.77;
+  opacity:.78;
 }
-.art-1:before {background-position:100% 0;}
-.art-2:before {background-position:0 100%;}
-.art-3:before {background-position:100% 100%;}
-.art-4:before {background:var(--alpine-image) 67% 100% / auto 145%;}
-.art-5:before {
-  background:
-    radial-gradient(ellipse 14% 22% at 51% 30%,#04406344 76%,#d6ffff 80%,#33deff 92%,#24ddff77 104%,transparent 145%),
-    radial-gradient(ellipse 8% 13% at 18% 51%,transparent 79%,#efcdff 83%,#b765ff 94%,#b855ff77 101%,transparent 145%),
-    radial-gradient(ellipse 9% 16% at 81% 46%,transparent 79%,#ffedbe 83%,#ffbf36 94%,#ffae4177 101%,transparent 145%),
-    linear-gradient(145deg,#0c1a45bb,#06283644), var(--alpine-image) center / cover;
-}
-.mode:after {background:linear-gradient(transparent 32%,#0310204a 50%,#030e1ff5);}
-.mode strong {position:absolute;bottom:11%;left:7%;font-size:min(1.61vw,38px);letter-spacing:0;}
-.mode[aria-pressed=true] {border:2px solid var(--orange);box-shadow:0 0 23px #ff64192b;}
+.mode:after {background:linear-gradient(#08213a0d 22%,#03152d66 55%,#030e1ff5);}
+.mode strong {position:absolute;bottom:11%;left:7%;font-size:min(1.61vw,38px);letter-spacing:0;text-shadow:0 1px 4px #020c1d;}
+.mode:hover {border-color:#b4d6f4;color:white;}
+.mode:focus-visible {outline-color:#d7f3ff;}
+.mode[aria-pressed=true] {border-color:#c9edff;box-shadow:0 0 0 1px #c9edff;}
 .mode[aria-pressed=true]:before,.mode:hover:before {opacity:1;}
-.mode[aria-pressed=true]:after {background:linear-gradient(transparent 30%,#170d0b33 48%,#2c130df2);}
-.mode:hover:before {transform:scale(1.09);}
-.mode:hover {border-color:#ffa272;color:white;}
+@media (hover:hover) {
+  .mode:hover:before {transform:scale(1.05);}
+}
 .mode i {
   position:absolute;top:-1px;right:-1px;width:33px;height:27px;
-  background:var(--orange);clip-path:polygon(22% 0,100% 0,100% 100%,0 100%);
+  color:#08213a;background:#c9edff;clip-path:polygon(22% 0,100% 0,100% 100%,0 100%);
 }
 .mode i svg {margin:4px 0 0 6px;stroke-width:3.3;width:17px;}
 .launch {
@@ -1614,6 +1609,39 @@ kbd {
   .modal-panel .start-dogfight {position:sticky;bottom:0;padding:9px 18px;margin-top:7px;box-shadow:0 0 10px #001223aa;}
 }
 
+/* Keep the selected Story mission and launch control together on short screens. */
+@media (orientation:landscape) and (min-width:540px) and (max-height:560px) {
+  .campaign-panel {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);
+    grid-template-rows:auto auto minmax(0,1fr);
+    height:95dvh;
+    gap:8px 12px;
+    padding:12px 16px;
+  }
+  .campaign-panel h2 {grid-area:1/1;margin:0;font-size:22px;}
+  .campaign-panel .eyebrow {grid-area:1/2;align-self:center;font-size:10px;letter-spacing:.08em;}
+  .campaign-panel .close-btn {top:5px;right:8px;}
+  .campaign-panel .act-tabs {grid-column:1/-1;flex-wrap:nowrap;gap:4px;margin:0;}
+  .campaign-panel .act-tabs button {flex:1;padding:5px 2px;font-size:clamp(10px,1.4vw,12px);letter-spacing:0;min-height:36px;}
+  .campaign-panel .level-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;overflow-y:auto;}
+  .campaign-panel .level-card {align-content:center;gap:4px;padding:6px;}
+  .campaign-panel .level-card strong {font-size:clamp(13px,1.9vw,17px);}
+  .campaign-panel .level-card small {display:none;}
+  .campaign-panel .level-head {flex-wrap:wrap;gap:3px 6px;font-size:10px;}
+  .campaign-panel .rank-badge {font-size:9px;padding:1px 3px;}
+  .campaign-panel .briefing-box {margin:0;padding:10px;overflow-y:auto;display:flex;flex-direction:column;}
+  .campaign-panel .briefing-box h3 {font-size:18px;}
+  .campaign-panel .briefing-box p {font-size:clamp(12px,1.55vw,14px);line-height:1.35;}
+  .campaign-panel .briefing-box small {font-size:11px;}
+  .campaign-panel .btn-row {margin-top:auto;padding-top:8px;gap:6px;}
+  .campaign-panel .btn-row button {flex:auto;min-height:36px;padding:6px;font-size:12px;}
+}
+@media (orientation:landscape) and (min-width:540px) and (max-height:350px) {
+  .campaign-panel {padding:8px 12px;gap:5px 8px;}
+  .campaign-panel .briefing-box {padding:7px;}
+}
+
 /* Keep preflight choices in the same row as the map on short landscape screens. */
 .flight-options, .bot-choice, .mode-heading .power-choice {
   display:flex;align-items:center;gap:10px;white-space:nowrap;
@@ -1661,8 +1689,6 @@ kbd {
 }
 .power-choice[aria-checked=true] .power-track {background:#42e6ff;}
 .power-choice[aria-checked=true] .power-track:after {transform:translateX(14px);background:#00202b;}
-.mode-heading .power-choice:disabled {cursor:default;opacity:1;}
-.power-choice b {color:#42e6ff;font-size:.85em;}
 .trial-power-note {font-size:14px;color:var(--teal);}
 @media (prefers-reduced-motion:no-preference) {
   .power-track:after {transition:transform .18s ease;}
