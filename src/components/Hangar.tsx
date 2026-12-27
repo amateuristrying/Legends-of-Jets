@@ -22,6 +22,10 @@ const icons = {
   right: 'M9 5 16 12 9 19',
   pin: 'M19 10Q19 15 12 22 5 15 5 10A7 7 0 1 1 19 10 M14.4 10A2.4 2.4 0 1 1 9.6 10 2.4 2.4 0 1 1 14.4 10',
   rotate: 'M5 9C-5 15 11 20 20 15 27 10 14 7 9 8 M12 5 8 8 12 11',
+  glide: 'M22 2 2 10l8 3.5L14 22 22 2ZM10 13.5 22 2',
+  book: 'M12 6Q7 2 2 5v15q5-3 10 1 5-4 10-1V5Q17 2 12 6v15M5 10q2-1 4 .3M15 10.3q2-1.3 4-.3M5 13q2-1 4 .3M15 13.3q2-1.3 4-.3',
+  timer: 'M21 13a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM10 1h4M12 1v3M19 7l1.5-1.5M12 8v5l3-2',
+  team: 'M15.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM5.5 20v-2a6.5 5.5 0 0 1 13 0v2ZM5 5a3 3 0 0 0 0 6M5 13q-4 0-4 5h2M19 5a3 3 0 0 1 0 6M19 13q4 0 4 5h-2',
   check: 'M4 12 10 18 20 6',
   go: 'M4 4 11 12 4 20 M12 4 19 12 12 20',
 };
@@ -42,7 +46,17 @@ function Icon({ name }: { name: keyof typeof icons }) {
     </svg>
   );
 }
-export const modeNames = ['Survival', 'Free Flight', 'Story', 'Time Trials', 'Team Battle'] as const;
+
+// Row-major order in the flight-modes artwork. Play occupies the final cell.
+const modes = [
+  { label: 'Survival', icon: 'hull', caption: 'Endure the skies.' },
+  { label: 'Free Flight', icon: 'glide', caption: 'Explore freely.' },
+  { label: 'Story', icon: 'book', caption: 'Uncover the tale.' },
+  { label: 'Time Trials', icon: 'timer', caption: 'Beat the clock.' },
+  { label: 'Team Battle', icon: 'team', caption: 'Team up.' },
+] as const;
+export const modeNames = modes.map(({ label }) => label);
+
 interface Props {
   aircraft: PlaneSpec;
   livery: number;
@@ -255,19 +269,21 @@ export function Hangar({
           </button>
         </div>
         <div className="mode-dock">
-          {modeNames.map((label, i) => (
+          {modes.map(({ label, icon, caption }, i) => (
             <button
               key={label}
               className="mode"
+              aria-label={label}
+              aria-describedby={`mode-caption-${i}`}
               aria-pressed={i === mode}
               onClick={() => (i === mode ? play() : selectMode(i))}
             >
-              {i === mode && (
-                <i>
-                  <Icon name="check" />
-                </i>
-              )}
+              <Icon name={icon} />
               <strong>{label}</strong>
+              <small id={`mode-caption-${i}`}>{caption}</small>
+              <span className="mode-arrow">
+                <Icon name={i === mode ? 'check' : 'right'} />
+              </span>
             </button>
           ))}
           <button className="launch" onClick={play} aria-label={'Play ' + modeNames[mode]}>

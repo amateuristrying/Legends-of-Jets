@@ -1146,49 +1146,96 @@ kbd {
 .mode-heading button span {opacity:.48;}
 .mode-heading svg {width:16px;height:16px;}
 .mode-heading svg:first-child {color:var(--orange);}
-.mode-dock { display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) 1.15fr;gap:clamp(8px,1vw,22px);}
+.mode-dock {
+  display:grid;
+  grid-template-columns:repeat(5,minmax(0,1fr)) 1.18fr;
+  gap:clamp(6px,1.15vw,24px);
+}
 .mode,.launch {
-  height:clamp(90px,min(9.3vw,16vh),220px);
   position:relative;
-  overflow:hidden;
-  padding:0;
-  border-radius:4px;
   isolation:isolate;
+  container-type:size;
+  overflow:hidden;
+  height:clamp(102px,min(15.5vw,27.5dvh),350px);
+  padding:0;
+  border-radius:clamp(6px,.8vw,16px);
+  border:1px solid #b7daff69;
+  background:#0a1c32;
+  box-shadow:inset 0 1px 0 #ffffff26,0 4px 14px #020b182b;
+  text-align:left;
 }
-.mode {border:1px solid #b0cef947;background:#071629;}
-.mode:before,.mode:after {content:"";position:absolute;inset:0;z-index:-1;}
-.mode:before {
-  /* The top right of the existing atlas holds the alpine flight scene. */
-  background:var(--sorties-image) 100% 0/202% 202%;
-  transition:transform .4s,opacity .3s;
-  opacity:.78;
+.mode:before,.launch:before {
+  content:"";
+  position:absolute;
+  z-index:-2;
+  width:100%;
+  aspect-ratio:1;
+  left:0;
+  top:min(0px,calc(34cqh - 38cqw));
+  background:url(../art/flight-modes.webp) 0 0/300% 200% no-repeat;
+  transform:scale(1.012);
 }
-.mode:after {background:linear-gradient(#08213a0d 22%,#03152d66 55%,#030e1ff5);}
-.mode strong {position:absolute;bottom:11%;left:7%;font-size:min(1.61vw,38px);letter-spacing:0;text-shadow:0 1px 4px #020c1d;}
-.mode:hover {border-color:#b4d6f4;color:white;}
+.mode:nth-child(2):before {background-position:50% 0;}
+.mode:nth-child(3):before {background-position:100% 0;}
+.mode:nth-child(4):before {background-position:0 100%;}
+.mode:nth-child(5):before {background-position:50% 100%;}
+.launch:before {background-position:100% 100%;top:min(0px,calc(34cqh - 36cqw));}
+.mode:after,.launch:after {
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  background:linear-gradient(165deg,#0b295547,transparent 38%),
+    linear-gradient(transparent 36%,#06172e36 52%,#09192fec 79%,#0b1c31 100%);
+}
+.mode > svg {
+  position:absolute;
+  top:6%;left:6.5%;
+  width:15%;height:auto;
+  stroke-width:2;
+  filter:drop-shadow(0 1px 3px #04142c88);
+}
+.mode strong,.mode small {
+  position:absolute;
+  left:7%;
+  white-space:nowrap;
+  text-shadow:0 1px 4px #020c1d;
+}
+.mode strong {bottom:23%;font-size:clamp(12px,1.4vw,32px);letter-spacing:.005em;}
+.mode small {bottom:12%;font:500 clamp(9px,.88vw,20px)/1.12 Archivo,sans-serif;color:#e1ecfa;}
+.mode-arrow {
+  position:absolute;
+  bottom:6%;right:6%;
+  width:14%;aspect-ratio:1;
+  display:grid;place-items:center;
+  border:1px solid #e0eeffb8;
+  border-radius:50%;
+  background:#06132266;
+}
+.mode-arrow svg {width:72%;height:auto;stroke-width:2.5;}
+.mode[aria-pressed=true] {border-color:#cbecff;box-shadow:0 0 0 1px #c3eaff88,0 3px 18px #609fee29;}
+.mode[aria-pressed=true] .mode-arrow {background:#d9f2ff;color:#08213a;}
 .mode:focus-visible {outline-color:#d7f3ff;}
-.mode[aria-pressed=true] {border-color:#c9edff;box-shadow:0 0 0 1px #c9edff;}
-.mode[aria-pressed=true]:before,.mode:hover:before {opacity:1;}
-@media (hover:hover) {
-  .mode:hover:before {transform:scale(1.05);}
-}
-.mode i {
-  position:absolute;top:-1px;right:-1px;width:33px;height:27px;
-  color:#08213a;background:#c9edff;clip-path:polygon(22% 0,100% 0,100% 100%,0 100%);
-}
-.mode i svg {margin:4px 0 0 6px;stroke-width:3.3;width:17px;}
+.mode:hover,.launch:hover {color:white;}
 .launch {
-  background:linear-gradient(108deg,#ff8640,#fc5013);
-  box-shadow:inset 0 1px 1px #ffbf8d,0 5px 30px #f85c1a2e;
-  justify-content:center;gap:7%;
+  background:#ed5616;
+  border-color:#ffb184;
+  box-shadow:inset 0 1px 0 #ffe1bd80,0 5px 24px #f85c1a30;
+  justify-content:center;
+  gap:7%;
 }
-.launch:before {
-  content:"";position:absolute;inset:0 0 0 70%;transform:skew(-18deg);
-  background:repeating-linear-gradient(90deg,transparent 0 8px,#ffddaf1c 8px 11px);
+.launch:after {background:linear-gradient(transparent 32%,#ff78331c 45%,#ff651cdb 72%,#e64a0a 100%);}
+.launch strong,.launch svg {position:relative;top:28%;text-shadow:0 2px 6px #a6301236;}
+.launch strong {font-size:clamp(23px,3.1vw,68px);letter-spacing:.01em;}
+.launch svg {width:12%;height:auto;stroke-width:3;}
+@media (prefers-reduced-motion:no-preference) and (hover:hover) {
+  .mode:before,.launch:before {transition:transform .32s ease-out;}
+  .mode:hover:before,.launch:hover:before {transform:scale(1.07);}
 }
-.launch strong {font-size:clamp(34px,3.3vw,74px);letter-spacing:.025em;}
-.launch svg {width:clamp(24px,2vw,44px);height:auto;stroke-width:3;}
-.launch:hover {filter:brightness(1.12);color:white;}
+@media (hover:hover) {
+  .mode:hover {border-color:#c5dcf4;}
+  .launch:hover {filter:brightness(1.09);}
+}
 .modal-panel h2,.modal-panel h3,.modal-panel .card h3,.brand {font-variation-settings:"wdth" 72;font-weight:850;}
 .modal-panel h2 {transform:skew(-7deg);width:fit-content;}
 .modal-panel .primary,.modal-panel .secondary,.modal-panel .danger {border-radius:3px;font-weight:700;}
@@ -1353,7 +1400,6 @@ kbd {
   .spec {width:221px;}
   .spec h1 {font-size:5.9vw;}
   .spec h1.long {font-size:4.9vw;}
-  .mode strong {font-size:1.65vw;}
 }
 @media(max-width:760px) {
   #hangar {--edge:4vw;}
@@ -1400,31 +1446,29 @@ kbd {
   .mode-heading {gap:8px;margin-bottom:6px;font-size:10px;}
   .mode-heading button {gap:5px;}
   .mode-dock {grid-template-columns:repeat(3,1fr);gap:6px;}
-  .mode-dock .launch {grid-column:1/-1;}
-  .mode,.launch {height:clamp(70px,11.5vh,135px);}
+  .mode,.launch {height:min(30vw,15vh);}
+  .mode small {font-size:clamp(8px,2.1vw,12px);}
   .mode strong {font-size:clamp(15px,4.1vw,22px);}
   .launch strong {font-size:27px;}
-  .mode i {width:25px;height:22px;}
-  .mode i svg {width:14px;margin-top:1px;}
 }
 @media(max-height:560px) and (orientation:landscape) {
   #hangar {padding-bottom:4vh;--edge:3.5vw;}
   .deck-header {height:13vh;}
   .deck-header nav > * {font-size:10px;}
-  .spec {width:24vw;}
+  .spec {width:max(184px,24vw);}
   .spec h1,.spec h1.long {font-size:9vh;margin:.12em 0 .25em;}
-  .ratings {gap:4px;}
+  .ratings {gap:3px;}
   .ratings > div {font-size:10px;grid-template-columns:14px 4em 1fr 2.3em;gap:4px;}
-  .chooser {margin-top:2.5vh;}
+  .chooser {margin-top:1.8vh;}
   .chooser button {height:29px;font-size:9px;padding:3px;}
   .kicker,.mode-heading {font-size:9px;}
+  .kicker {letter-spacing:.12em;gap:8px;}
   .orbit span {display:none;}
-  .mode-heading {margin-bottom:3px;}
-  .mode,.launch {height:17vh;}
-  .mode strong {font-size:1.65vw;}
-  .launch strong {font-size:4vw;}
-  .mode i {width:24px;height:20px;}
-  .mode i svg {width:14px;margin-top:0;}
+  .mode-heading {margin-bottom:5px;}
+  .mode,.launch {height:min(15.8vw,27.5dvh);}
+  .mode strong {bottom:24%;font-size:clamp(10px,min(12cqw,14cqh),20px);}
+  .mode small {bottom:10%;font-size:clamp(8px,min(8.2cqw,10cqh),13px);}
+  .launch strong {font-size:clamp(19px,min(21cqw,27cqh),44px);}
   #flight-help,.radar-label,#hud .brand,.altitude-track {display:none;}
   #hud .hud-actions {height:26px;margin-left:auto;}
   #mission-hud {top:2%;max-width:39%;padding:4px;}
@@ -1434,8 +1478,37 @@ kbd {
   #flight-stats {left:3%;right:auto;}
   #flight-stats b {font-size:12px;}
 }
+/* Leave room for the taller dock without moving the camera during flight. */
+@media (orientation:landscape) {
+  .alpine + canvas#scene {top:-4dvh;}
+  .deck-map {text-shadow:0 1px 4px #031327;}
+}
+@media (orientation:landscape) and (min-height:561px) and (max-height:665px) {
+  .spec h1 {font-size:min(5.7vw,10vh);margin-bottom:.2em;}
+  .ratings {gap:7px;}
+  .chooser {margin-top:14px;}
+}
+@media (orientation:landscape) and (max-height:390px) {
+  .deck-header {height:11.5dvh;}
+  .spec h1,.spec h1.long {font-size:8.3dvh;margin:.12em 0 .18em;}
+  .ratings > div {font-size:9px;}
+  .ratings {gap:2px;}
+  .chooser {margin-top:5px;}
+}
+@media (orientation:landscape) and (max-height:350px) {
+  .kicker {display:none;}
+  .chooser button {height:26px;}
+  .mode-heading {margin-bottom:4px;}
+}
+@media (orientation:landscape) and (max-height:300px) {
+  .ratings {display:none;}
+}
+@container (max-width:96px) {
+  .mode small {font-variation-settings:"wdth" 84;}
+  .mode-arrow {width:13%;right:4%;}
+}
 @media(prefers-reduced-motion:reduce) {
-  .mode:before,#hangar button {transition:none;}
+  #hangar button {transition:none;}
 }
 .map-art.sky {background:var(--alpine-image) right bottom/cover;}
 .courses .card {display:flex; flex-direction:column;}
@@ -1598,8 +1671,8 @@ kbd {
 @media (max-width:655px) and (orientation:landscape) {
   .wordmark strong,.wordmark em {display:none;}
   .deck-header nav {gap:9px;}
-  .ratings > div {grid-template-columns:1fr 1.25fr;}
-  .ratings svg,.ratings b {display:none;}
+  .ratings > div {grid-template-columns:4.5em 1fr 2.5em;}
+  .ratings svg {display:none;}
 }
 @media (orientation:landscape) and (max-height:560px) {
   .modal-panel:has(.start-dogfight) {padding:12px 18px;}
@@ -1788,7 +1861,6 @@ kbd {
   .deck-header nav > * {font-size:clamp(9px,1.38vw,12px);letter-spacing:.03em;}
   .wordmark strong {font-size:clamp(13px,2.35vw,19px);}
   .wordmark svg {width:3.6vw;}
-  .mode strong {font-size:clamp(10px,1.72vw,14px);}
 }
 @media(max-width:640px) and (orientation:landscape) {
   .wordmark strong {display:none;}
