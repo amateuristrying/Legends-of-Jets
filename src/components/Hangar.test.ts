@@ -22,13 +22,22 @@ describe('Hangar flight modes', () => {
     const labels = [...page.matchAll(/<button class="mode"[^>]*>.*?<strong>(.*?)<\/strong>/g)];
     expect(labels.map(match => match[1])).toEqual(['Survival', 'Free Flight', 'Story', 'Time Trials', 'Team Battle']);
     expect(page).toContain('aria-label="Play Survival"');
-    expect(page.match(/class="mode-arrow"/g)).toHaveLength(5);
+    expect(page.match(/class="mode-arrow"/g)).toHaveLength(6);
     const descriptions = [...page.matchAll(/<small id="mode-caption-(\d)">(.*?)<\/small>/g)];
     expect(descriptions).toHaveLength(5);
     for (const [i, [, id, caption]] of descriptions.entries()) {
       expect(labels[i][0]).toContain('aria-describedby="mode-caption-' + id + '"');
       expect(caption).not.toBe('');
     }
+  });
+
+  it('places the guide after Team Battle without adding a selectable mode', () => {
+    const dock = hangar(4, false).split('class="mode-dock"')[1];
+    const buttons = [...dock.matchAll(/<button [^>]*aria-label="([^"]+)"[^>]*>/g)];
+    expect(buttons.slice(-3).map(match => match[1])).toEqual(['Team Battle', 'How to Play', 'Play Team Battle']);
+    expect(buttons[4][0]).toContain('aria-pressed="true"');
+    expect(buttons[5][0]).toContain('aria-haspopup="dialog"');
+    expect(buttons[5][0]).not.toContain('aria-pressed');
   });
 
   it.each([false, true])('keeps superpowers optional for Story when enabled is %s', enabled => {

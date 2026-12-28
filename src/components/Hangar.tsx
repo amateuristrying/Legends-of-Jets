@@ -47,6 +47,27 @@ function Icon({ name }: { name: keyof typeof icons }) {
   );
 }
 
+function GuideArtwork() {
+  // Reuse the spiral silhouette at different scales over the Free Flight peaks.
+  const mark = `M34 76C27 75 24 69 27 62C29 56 35 55 40 50
+    C49 42 51 31 46 22C42 13 33 10 24 13C12 17 5 31 8 42
+    C10 50 20 53 28 48C37 43 42 33 36 24C31 17 19 22 17 30
+    C15 37 19 42 24 40Q31 37 26 32C23 28 30 26 32 31
+    C36 40 24 47 18 43C11 39 12 29 18 23C25 16 36 15 40 24
+    C46 36 36 48 26 52C16 56 5 52 4 43C0 29 10 11 22 6
+    C39 -2 55 8 59 24C65 48 44 54 41 65Q40 75 34 76Z
+    M32 86Q42 77 46 85Q51 95 43 99Q24 101 32 86Z`;
+  return (
+    <span className="guide-art" aria-hidden="true">
+      {['left', 'top', 'right', 'center'].map(position => (
+        <svg key={position} className={`mark-${position}`} viewBox="0 0 62 100" fill="currentColor">
+          <path d={mark} />
+        </svg>
+      ))}
+    </span>
+  );
+}
+
 // Row-major order in the flight-modes artwork. Play occupies the final cell.
 const modes = [
   { label: 'Survival', icon: 'hull', caption: 'Endure the skies.' },
@@ -286,6 +307,19 @@ export function Hangar({
               </span>
             </button>
           ))}
+          <button
+            className="mode how-to-play"
+            aria-label="How to Play"
+            aria-describedby="guide-caption"
+            aria-haspopup="dialog"
+            onClick={() => open('help')}
+          >
+            <GuideArtwork />
+            <Icon name="help" />
+            <strong>How to Play</strong>
+            <small id="guide-caption">Learn to fly.</small>
+            <span className="mode-arrow"><Icon name="right" /></span>
+          </button>
           <button className="launch" onClick={play} aria-label={'Play ' + modeNames[mode]}>
             <strong>Play</strong>
             <Icon name="go" />

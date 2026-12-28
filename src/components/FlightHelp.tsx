@@ -7,6 +7,14 @@ export function FlightHelp({ settings, close }: { settings: GameSettings; close:
   };
   const topics = [
     [
+      'How do I get airborne?',
+      [
+        'Choose Free Flight and tap Play to practice without enemies.',
+        `Drag the left stick to steer. On a keyboard, use ${key('climb')} to climb, ${key('dive')} to dive and ${key('left')} / ${key('right')} to turn.`,
+        `Hold Boost (${key('boost')}) to speed up or Brake (${key('brake')}) to turn tighter. Hold Fire (${key('gun')}) for the cannon and release to cool it down.`,
+      ],
+    ],
+    [
       'How do I fly with a friend?',
       [
         'Open Crew in the online game. Share your six-digit pilot code and keep the tab open. Reloading changes the code.',
@@ -80,11 +88,11 @@ export function FlightHelp({ settings, close }: { settings: GameSettings; close:
           ×
         </button>
         <span className="eyebrow">PILOT GUIDE</span>
-        <h2 id="help-title">Help</h2>
+        <h2 id="help-title">How to Play</h2>
         {topics.map(([title, lines], i) => (
           <details key={title} open={i === 0}>
             <summary>{title}</summary>
-            {i === 0 ? (
+            {i < 2 ? (
               <ol>
                 {lines.map((line) => (
                   <li key={line}>{line}</li>
