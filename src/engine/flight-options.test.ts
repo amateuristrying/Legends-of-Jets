@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CAMPAIGN_LEVELS } from './campaign';
+import { finishFor } from './livery';
 import { newFlight, SIM_STEP, stepFlight } from './flight';
 import { battleSpawn } from '../../shared/combat-rules.js';
 import { createMission, hasApproach, SKYLINE_START, stepMission } from './modes';
 import { powerGates } from './powers';
 import { DEFAULT_PILOT_LOG, loadSettings, recordTrial, saveSettings, trialRecords } from './storage';
 import type { ControlInput, Vec3 } from './types';
-import { add, dist3, forward, GLACIER_VAULT, scale, solidAt, VOLCANO } from './world';
+import { add, dist3, forward, GLACIER_VAULT, planes, scale, solidAt, VOLCANO } from './world';
 
 const idle: ControlInput = {
   turn: 0,
@@ -21,6 +22,26 @@ const idle: ControlInput = {
 };
 
 describe('Hangar flight options', () => {
+  it('opens every visit on the Polar Spectre and remembers in-flight sensitivity', () => {
+    let saved: string | null = null;
+    vi.stubGlobal('localStorage', {
+      getItem: () => saved,
+      setItem: (_key: string, value: string) => { saved = value; },
+    });
+    try {
+      const first = loadSettings();
+      const plane = planes[first.plane];
+      expect(plane.name).toBe('Spectre SU-27');
+      expect(finishFor(plane, first.liveries[plane.id]).name).toBe('Polar');
+      saveSettings({ ...first, plane: 0, liveries: { 0: 2, [plane.id]: 3 }, sensitivity: 1.6 });
+      expect(loadSettings()).toMatchObject({
+        plane: plane.id, liveries: { 0: 2, [plane.id]: 1 }, sensitivity: 1.6,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('keeps old saves playable, remembers selections and rejects malformed values', () => {
     let stored = '{}';
     vi.stubGlobal('localStorage', {

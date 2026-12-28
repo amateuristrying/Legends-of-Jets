@@ -12,7 +12,7 @@ An atmospheric **WebGL2** aerial combat and free-flight game built with **Vite +
 
 These previews use the game’s aircraft and terrain rendered offscreen with the HUD hidden. The video adds aircraft names over the hangar backdrop.
 
-Drag the aircraft to inspect it. Use the arrows to cycle through your unlocked fleet. Each plane remembers its own livery. The hangar and flight renderer share the same WebGL2 aircraft geometry, including reflective glass, wing panels and animated exhaust.
+Each visit starts with the **Spectre SU-27** in the white and blue **Polar** livery. Drag the aircraft to inspect it. Use the arrows to cycle through your unlocked fleet. You can change aircraft and paint for the session. Other aircraft keep their saved liveries. The hangar and flight renderer share the same WebGL2 aircraft geometry, including reflective glass, wing panels and animated exhaust.
 
 - Choose **Bots** in the hangar for modes with opponents. **Auto** keeps the normal difficulty progression. **Easy**, **Medium**, **Hard** and **Legend** set a fixed level across waves and retries.
 - Turn **Superpowers** on for Campaign, Team Battle, Time Trials, Survival or Free Flight. The hangar remembers both settings.
@@ -29,6 +29,7 @@ Drag the aircraft to inspect it. Use the arrows to cycle through your unlocked f
 - Tap the launcher below **Fire** to fire the selected weapon. The circular arrows switch between **RKT** (unguided rockets) and **MSL** (guided missiles) without firing. Both controls show remaining ammo. Wait for the missile button to turn green before launching.
 - Every player starts with **6 rockets and 2 missiles** in solo and Crew. A depot fills your aircraft to the capacities below.
 - The background track by vanagas starts in the hangar, loops, and plays more quietly in flight. On phones, rotate to landscape first. If autoplay is blocked, tap anywhere or press a key. Returning to portrait or switching tabs pauses the music without resetting your place.
+- Open the sliders beside the camera button to adjust **Sensitivity** from 0.5× to 2.0× while flying. Changes apply immediately and carry over to Settings. Tap outside or press Escape to close.
 - Adjust **Music volume** and **SFX Volume** separately in Settings. Cannon fire follows each jet’s firing rate. Rockets have a short launch sound and missiles have a longer motor fade. Weapons sound quieter in chase view. The web version streams the music as stereo AAC. The offline HTML includes the recording and sound effects.
 - In a solo session, press **Escape** or **Pause** for restart and **Photo mode**. Drag to orbit, adjust zoom and tilt, and choose **Save PNG** for a frame without the HUD. The flight stays paused when you leave photo mode.
 - New pilots start with **Auto** render detail. It adjusts the 3D buffer between 640 and 1920 pixels wide, within display limits. The HUD renders separately. Existing manual preferences are kept.

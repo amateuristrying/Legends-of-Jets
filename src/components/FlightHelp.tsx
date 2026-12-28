@@ -46,7 +46,7 @@ export function FlightHelp({ settings, close }: { settings: GameSettings; close:
     [
       'Which settings affect how the jet flies?',
       [
-        'Arcade is forgiving. Sim-Lite models energy loss and stalls. Raise sensitivity for quicker steering or invert pitch to reverse climb and dive. You can also rebind keys.',
+        'Arcade is forgiving. Sim-Lite models energy loss and stalls. Tap the sliders beside the camera button to adjust sensitivity during flight. Use Settings to invert pitch. You can also rebind keys.',
         'Weather changes light and visibility. Auto render detail adjusts resolution during flight. Choose a lower detail level for smoother play on slower phones.',
       ],
     ],

@@ -6,6 +6,10 @@ import { clamp, maps, planes } from './world';
 const SETTINGS_KEY = 'legends-flight-v2';
 const LOG_KEY = 'legends-pilot-log-v1';
 
+export const SENSITIVITY_RANGE = { min: 0.5, max: 2, step: 0.1 } as const;
+const SPECTRE = 2;
+const POLAR = 1;
+
 export const DEFAULT_BINDINGS: KeyBindings = {
   climb: 'w',
   dive: 's',
@@ -25,11 +29,11 @@ export const DEFAULT_BINDINGS: KeyBindings = {
 export const DEFAULT_SETTINGS: GameSettings = {
   botDifficulty: 'auto',
   superpowers: false,
-  liveries: {},
+  liveries: { [SPECTRE]: POLAR },
   map: 0,
   atmosphere: 'day',
   night: false,
-  plane: 0,
+  plane: SPECTRE,
   quality: 'auto',
   sound: true,
   music: true,
@@ -61,7 +65,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 export function loadSettings(): GameSettings {
   const result: GameSettings = {
     ...DEFAULT_SETTINGS,
-    liveries: {},
+    liveries: { ...DEFAULT_SETTINGS.liveries },
     bindings: { ...DEFAULT_BINDINGS },
   };
   try {
@@ -70,8 +74,10 @@ export function loadSettings(): GameSettings {
     if (typeof raw.botDifficulty === 'string' && Object.hasOwn(DIFFICULTY_LABELS,raw.botDifficulty)) {
       result.botDifficulty = raw.botDifficulty;
     }
+    // Each page load opens on the Polar Spectre. Other aircraft keep their paint.
     if (isRecord(raw.liveries)) {
       for(const plane of planes){
+        if (plane.id === SPECTRE) continue;
         const finish=raw.liveries[plane.id];
         if(Number.isInteger(finish) && (finish as number)>=0 && (finish as number)<finishCount) result.liveries[plane.id]=finish as number;
       }
@@ -81,7 +87,6 @@ export function loadSettings(): GameSettings {
       result.atmosphere = raw.atmosphere;
     }
     if (typeof raw.night === 'boolean') result.night = raw.night;
-    if (typeof raw.plane === 'number' && planes[raw.plane]) result.plane = raw.plane;
     if (['auto', 480, 640, 800, 1280, 1920].includes(raw.quality)) result.quality = raw.quality;
     if (typeof raw.sound === 'boolean') result.sound = raw.sound;
     if (typeof raw.music === 'boolean') result.music = raw.music;
@@ -93,7 +98,7 @@ export function loadSettings(): GameSettings {
     if (raw.flightModel === 'arcade' || raw.flightModel === 'sim-lite') {
       result.flightModel = raw.flightModel;
     }
-    if (typeof raw.sensitivity === 'number' && Number.isFinite(raw.sensitivity)) result.sensitivity = clamp(raw.sensitivity, 0.4, 2.0);
+    if (typeof raw.sensitivity === 'number' && Number.isFinite(raw.sensitivity)) result.sensitivity = clamp(raw.sensitivity, SENSITIVITY_RANGE.min, SENSITIVITY_RANGE.max);
     if (typeof raw.repository === 'string') result.repository = raw.repository;
     if (isRecord(raw.bindings)) {
       for (const k of Object.keys(DEFAULT_BINDINGS) as Array<keyof KeyBindings>) {

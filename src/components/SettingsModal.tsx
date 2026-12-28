@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { AtmospherePreset, GameSettings, KeyBindings } from '../engine/types';
-import { DEFAULT_BINDINGS } from '../engine/storage';
+import { DEFAULT_BINDINGS, SENSITIVITY_RANGE } from '../engine/storage';
 
 interface Props {
   settings: GameSettings;
@@ -205,9 +205,8 @@ export const SettingsModal: React.FC<Props> = ({
           <label>Sensitivity ({settings.sensitivity.toFixed(1)}x)</label>
           <input
             type="range"
-            min={0.5}
-            max={2.0}
-            step={0.1}
+            aria-label="Steering sensitivity"
+            {...SENSITIVITY_RANGE}
             value={settings.sensitivity}
             onChange={(e) => onUpdate({ sensitivity: e.target.valueAsNumber })}
           />

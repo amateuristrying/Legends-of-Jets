@@ -69,7 +69,7 @@ describe('aircraft meshes', () => {
     });
 });
 
-it('retains existing settings while validating new livery choices', () => {
+it('opens with the Polar Spectre while retaining other valid paint and graphics choices', () => {
   vi.stubGlobal('localStorage', {
     getItem: () =>
       JSON.stringify({
@@ -79,8 +79,8 @@ it('retains existing settings while validating new livery choices', () => {
       }),
   });
   try {
-    expect(loadSettings()).toMatchObject({ plane: 1, quality: 640, liveries: { 0: 4, 1: 0 } });
-    expect(Object.keys(loadSettings().liveries)).toEqual(['0', '1']);
+    expect(loadSettings()).toMatchObject({ plane: 2, quality: 640, liveries: { 0: 4, 1: 0, 2: 1 } });
+    expect(Object.keys(loadSettings().liveries)).toEqual(['0', '1', '2']);
   } finally {
     vi.unstubAllGlobals();
   }

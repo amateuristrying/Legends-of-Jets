@@ -1,4 +1,5 @@
 import { hangarDusk } from './engine/lighting';
+import { FlightSensitivity } from './components/FlightSensitivity';
 import { FlightHelp } from './components/FlightHelp';
 import { FlightResolution } from './engine/resolution';
 import { PhotoMode } from './components/PhotoMode';
@@ -55,6 +56,7 @@ import { createMission, hasApproach, lessonFrame, selectRelay, stepMission, gate
 import { TacticalAudio } from './engine/audio';
 import { Soundtrack } from './engine/soundtrack';
 import {
+  DEFAULT_SETTINGS,
   findNewlyUnlockedPlanes,
   isPlaneUnlocked,
   loadPilotLog,
@@ -750,7 +752,7 @@ export const App: React.FC = () => {
     };
     const onPointerDown = (e: PointerEvent) => {
       if (blockedRef.current || modalRef.current || sceneStateRef.current !== 'flight' || e.pointerType !== 'mouse') return;
-      if (e.target instanceof Element && e.target.closest('button,#minimap,#touch')) return;
+      if (e.target instanceof Element && e.target.closest('button,.hud-actions,#minimap,#touch')) return;
       if (e.button === 0) keysRef.current.add('mouse-fire');
       if (e.button === 2) pressedRef.current.add('rocket');
     };
@@ -763,6 +765,10 @@ export const App: React.FC = () => {
         (settingsRef.current.pointer || settingsRef.current.mouseAim) &&
         e.pointerType === 'mouse'
       ) {
+        if (e.target instanceof Element && e.target.closest('.hud-actions')) {
+          pointerRef.current = null;
+          return;
+        }
         pointerRef.current = [
           clamp((e.clientX / innerWidth - 0.5) * 2.6, -1, 1),
           clamp((0.5 - e.clientY / innerHeight) * 2.6, -1, 1),
@@ -1651,6 +1657,12 @@ export const App: React.FC = () => {
                 MAP <kbd>{settings.bindings.map.toUpperCase()}</kbd>
               </button>
               <button onClick={cycleView}>{views[viewIndex].toUpperCase()}</button>
+              {!modal && !blocked && !hud.dead && (
+                <FlightSensitivity
+                  value={settings.sensitivity}
+                  onChange={sensitivity => updateSettings({ sensitivity })}
+                />
+              )}
               <button onClick={() => setModal('pause')}>
                 PAUSE <kbd>ESC</kbd>
               </button>
@@ -1932,7 +1944,7 @@ export const App: React.FC = () => {
             setNewlyUnlockedPlanes([]);
             setSettings((prev) => {
               if (isPlaneUnlocked(prev.plane, fresh)) return prev;
-              const next = { ...prev, plane: 0 };
+              const next = { ...prev, plane: DEFAULT_SETTINGS.plane };
               saveSettings(next);
               return next;
             });

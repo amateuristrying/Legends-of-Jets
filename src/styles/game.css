@@ -465,8 +465,74 @@ p {
   display: flex;
   gap: 8px;
   height: 38px;
+  position:relative;
+  z-index:2;
 }
-
+.flight-sensitivity {display:flex;pointer-events:auto;}
+.flight-sensitivity > button {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  text-transform:uppercase;
+}
+#hud .flight-sensitivity > button[aria-expanded=true] {
+  background:#122e48ed;
+  border-color:#91d8ff;
+  color:#e0f6ff;
+}
+#steering-adjustment {
+  position:absolute;
+  top:calc(100% + 10px);
+  right:calc(clamp(120px,15vw,192px) + 10px);
+  width:clamp(170px,18vw,232px);
+  padding:10px 14px 5px;
+  border:1px solid #bedfff59;
+  border-radius:6px;
+  background:linear-gradient(115deg,#07192dec,#09223ac9);
+  box-shadow:0 6px 18px #03101f33;
+  color:#f1f8ff;
+  pointer-events:auto;
+  user-select:none;
+  touch-action:none;
+}
+#steering-adjustment label {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  font-size:12px;
+  font-weight:650;
+  letter-spacing:.04em;
+}
+#steering-adjustment b {color:var(--teal);font-variant-numeric:tabular-nums;}
+#flight-steering {
+  display:block;
+  width:100%;
+  margin:0;
+  height:32px;
+  touch-action:none;
+  cursor:pointer;
+  accent-color:var(--teal);
+}
+@media (max-width:1280px), (max-height:560px), (any-pointer:coarse) {
+  .flight-sensitivity > button span {display:none;}
+  #hud .flight-sensitivity > button {padding-inline:8px;}
+}
+@media (max-width:1000px) {
+  #hud .hud-actions kbd {display:none;}
+  #hud .hud-actions button {padding-inline:8px;}
+}
+@media (max-width:760px) {
+  #steering-adjustment {right:93px;}
+}
+@media (orientation:landscape) and (max-height:560px), (orientation:landscape) and (any-pointer:coarse) {
+  #steering-adjustment {
+    right:calc(min(17vh,150px) + 8px);
+    width:clamp(144px,23vw,190px);
+    padding:7px 10px 2px;
+  }
+  #steering-adjustment label {font-size:11px;}
+}
 kbd {
   font-size: 10px;
   color: #a6bac6;
@@ -1146,17 +1212,18 @@ kbd {
 .mode-heading button span {opacity:.48;}
 .mode-heading svg {width:16px;height:16px;}
 .mode-heading svg:first-child {color:var(--orange);}
+.deck-bottom {width:80%;justify-self:center;}
 .mode-dock {
   display:grid;
   grid-template-columns:repeat(5,minmax(0,1fr)) 1.18fr;
-  gap:clamp(6px,1.15vw,24px);
+  gap:clamp(4.8px,.92vw,19.2px);
 }
 .mode,.launch {
   position:relative;
   isolation:isolate;
   container-type:size;
   overflow:hidden;
-  height:clamp(102px,min(15.5vw,27.5dvh),350px);
+  height:clamp(81.6px,min(12.4vw,22dvh),280px);
   padding:0;
   border-radius:clamp(6px,.8vw,16px);
   border:1px solid #b7daff69;
@@ -1201,8 +1268,8 @@ kbd {
   white-space:nowrap;
   text-shadow:0 1px 4px #020c1d;
 }
-.mode strong {bottom:23%;font-size:clamp(12px,1.4vw,32px);letter-spacing:.005em;}
-.mode small {bottom:12%;font:500 clamp(9px,.88vw,20px)/1.12 Archivo,sans-serif;color:#e1ecfa;}
+.mode strong {bottom:23%;font-size:clamp(11px,1.19vw,26px);letter-spacing:.005em;}
+.mode small {bottom:12%;font:500 clamp(8px,.77vw,16px)/1.12 Archivo,sans-serif;color:#e1ecfa;}
 .mode-arrow {
   position:absolute;
   bottom:6%;right:6%;
@@ -1226,7 +1293,7 @@ kbd {
 }
 .launch:after {background:linear-gradient(transparent 32%,#ff78331c 45%,#ff651cdb 72%,#e64a0a 100%);}
 .launch strong,.launch svg {position:relative;top:28%;text-shadow:0 2px 6px #a6301236;}
-.launch strong {font-size:clamp(23px,3.1vw,68px);letter-spacing:.01em;}
+.launch strong {font-size:clamp(19px,2.48vw,54px);letter-spacing:.01em;}
 .launch svg {width:12%;height:auto;stroke-width:3;}
 @media (prefers-reduced-motion:no-preference) and (hover:hover) {
   .mode:before,.launch:before {transition:transform .32s ease-out;}
@@ -1446,9 +1513,9 @@ kbd {
   .mode-heading {gap:8px;margin-bottom:6px;font-size:10px;}
   .mode-heading button {gap:5px;}
   .mode-dock {grid-template-columns:repeat(3,1fr);gap:6px;}
-  .mode,.launch {height:min(30vw,15vh);}
+  .mode,.launch {height:min(24vw,12vh);}
   .mode small {font-size:clamp(8px,2.1vw,12px);}
-  .mode strong {font-size:clamp(15px,4.1vw,22px);}
+  .mode strong {font-size:clamp(10px,3vw,18px);}
   .launch strong {font-size:27px;}
 }
 @media(max-height:560px) and (orientation:landscape) {
@@ -1465,7 +1532,7 @@ kbd {
   .kicker {letter-spacing:.12em;gap:8px;}
   .orbit span {display:none;}
   .mode-heading {margin-bottom:5px;}
-  .mode,.launch {height:min(15.8vw,27.5dvh);}
+  .mode,.launch {height:min(12.64vw,22dvh);}
   .mode strong {bottom:24%;font-size:clamp(10px,min(12cqw,14cqh),20px);}
   .mode small {bottom:10%;font-size:clamp(8px,min(8.2cqw,10cqh),13px);}
   .launch strong {font-size:clamp(19px,min(21cqw,27cqh),44px);}
@@ -1480,7 +1547,7 @@ kbd {
 }
 /* Leave room for the taller dock without moving the camera during flight. */
 @media (orientation:landscape) {
-  .alpine + canvas#scene {top:-4dvh;}
+  .alpine + canvas#scene {top:-2dvh;}
   .deck-map {text-shadow:0 1px 4px #031327;}
 }
 @media (orientation:landscape) and (min-height:561px) and (max-height:665px) {
@@ -1503,9 +1570,15 @@ kbd {
 @media (orientation:landscape) and (max-height:300px) {
   .ratings {display:none;}
 }
+@container (max-width:85px) {
+  .mode-arrow {top:7%;bottom:auto;width:17%;}
+  .mode > svg {width:18%;}
+  .mode strong {font-size:min(14cqw,16cqh);}
+  .mode small {font-size:min(10.75cqw,11.5cqh);}
+}
 @container (max-width:96px) {
   .mode small {font-variation-settings:"wdth" 84;}
-  .mode-arrow {width:13%;right:4%;}
+  .mode-arrow {right:5%;}
 }
 @media(prefers-reduced-motion:reduce) {
   #hangar button {transition:none;}
@@ -1767,27 +1840,28 @@ kbd {
   .power-track:after {transition:transform .18s ease;}
 }
 @media (max-height:560px), (max-width:940px) {
-  .mode-heading {gap:10px;}
+  .mode-heading {gap:8px;}
   .flight-options {gap:6px;}
   .mode-heading .power-choice,.bot-choice {font-size:10px;min-height:32px;gap:6px;padding:0 9px;}
   .bot-choice {padding-right:0;}
   .bot-choice select {height:30px;width:7.5em;padding-right:24px;}
   .bot-choice svg {right:5px;}
   .mode-heading .deck-map {gap:5px;font-size:10px;}
+  .mode-heading > strong {white-space:nowrap;}
 }
-@media (max-width:750px) {
+@media (max-width:780px) {
   .mode-heading > strong {display:none;}
   .mode-heading > i {order:1;}
   .mode-heading .deck-map {order:2;}
 }
-@media (max-width:600px) {
+@media (max-width:720px) {
   .mode-heading {gap:5px;}
   .mode-heading .deck-map svg:first-child {display:none;}
   .mode-heading .deck-map {font-size:9px;}
   .flight-options {gap:4px;}
   .bot-choice, .mode-heading .power-choice {font-size:9px;}
 }
-@media (max-width:490px) {
+@media (max-width:540px) {
   .mode-heading {flex-wrap:wrap;}
 }
 
