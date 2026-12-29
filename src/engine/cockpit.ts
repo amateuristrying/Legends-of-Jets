@@ -1,3 +1,4 @@
+import { LOCK_RANGE } from '../../shared/combat-rules.js';
 import type { FlightState, MissionState } from './types';
 import { missileWarning } from './combat';
 
@@ -206,6 +207,7 @@ export function drawCockpit(
     for (const enemy of mission.enemies) {
       const dx = enemy.pos[0] - flight.pos[0];
       const dz = enemy.pos[2] - flight.pos[2];
+      if (mission.duel && Math.hypot(dx, dz, enemy.pos[1] - flight.pos[1]) > LOCK_RANGE) continue;
       const relAngle = Math.atan2(dx, dz) - flight.yaw;
       const dist = Math.hypot(dx, dz);
       const rr = Math.min(rwrR - 4, (dist / 1200) * (rwrR - 4));

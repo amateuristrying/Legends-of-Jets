@@ -1,3 +1,4 @@
+import { flyThrough } from '../shared/regions.js';
 import { hangarDusk } from './engine/lighting';
 import { FlightSensitivity } from './components/FlightSensitivity';
 import { FlightHelp } from './components/FlightHelp';
@@ -5,7 +6,7 @@ import { FlightResolution } from './engine/resolution';
 import { PhotoMode } from './components/PhotoMode';
 import { drawFlightCues } from './engine/instruments';
 import { TouchControls } from './components/TouchControls';
-import { battleSpawn, CREW_RESCUE_SECONDS, DIFFICULTY_LABELS, STARTING_AMMO } from '../shared/combat-rules.js';
+import { LOCK_RANGE, followLock, battleSpawn, CREW_RESCUE_SECONDS, DIFFICULTY_LABELS, STARTING_AMMO } from '../shared/combat-rules.js';
 import { RegionChart } from './components/RegionChart';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
@@ -23,6 +24,7 @@ import type {
 } from './engine/types';
 import {
   centralRefuelPosition,
+  dist3,
   clamp,
   GLACIER_VAULT,
   height,
@@ -271,6 +273,7 @@ export const App: React.FC = () => {
   const musicRef = useRef<Soundtrack | null>(null);
   const crewRef = useRef<CrewClient | null>(null);
   if (!crewRef.current) crewRef.current = new CrewClient();
+  const [callsign, setCallsign] = useState(crewRef.current.name);
 
   const flightRef = useRef<FlightState>(newFlight(0));
   const prevFlightRef = useRef<FlightState>(newFlight(0));
@@ -407,6 +410,7 @@ export const App: React.FC = () => {
     (
       mode: GameMode,
       opts?: {
+        breach?: number;
         river?: boolean;
         caldera?: boolean;
         glacier?: boolean;
@@ -434,7 +438,7 @@ export const App: React.FC = () => {
                 ? opts?.timeTrialCourse === 'glacier'
                   ? 1
                   : 0
-                : opts?.river ? 2 : opts?.glacier
+                : opts?.breach !== undefined ? opts.breach : opts?.river ? 2 : opts?.glacier
                   ? 1
                   : opts?.caldera
                     ? 0
@@ -443,7 +447,7 @@ export const App: React.FC = () => {
       resetTerrainDamage();
 
       let position: Vec3;
-      const entry = hasApproach(mode, lvl) && mode !== 'crew' ? battleSpawn(map, 0) : null;
+      const entry = hasApproach(mode, lvl) && mode !== 'crew' ? battleSpawn(map, 0, 0, mode === 'story') : null;
       if (entry) {
         position = entry.pos;
       } else if (mode === 'story' && lvl) {
@@ -454,13 +458,14 @@ export const App: React.FC = () => {
         position = [VOLCANO.x, VOLCANO.tunnelAltitude, VOLCANO.z - 436];
       } else if (opts?.glacier || opts?.timeTrialCourse === 'glacier') {
         position = [GLACIER_VAULT.x, GLACIER_VAULT.tunnelAltitude, GLACIER_VAULT.z - 420];
+      } else if (opts?.breach !== undefined) {
+        position = flyThrough(map).start;
       } else if (opts?.river) {
         position = [-240, 85, -1300];
       } else {
         position = map === 2 ? [-236, 370, -1430] : map === 0 ? [0, 560, -1460] : [-290, 580, -1050];
       }
 
-      rendererRef.current.prepare(map, position[0], position[2]);
       const ownCrew =
         mode === 'crew' && crewLatestRef.current
           ? crewLatestRef.current.pilots.find((p) => p.id === crewIdRef.current)
@@ -484,7 +489,6 @@ export const App: React.FC = () => {
         : newFlight(settingsRef.current.plane, position);
       if (entry) f.yaw = entry.yaw;
       flightRef.current = f;
-      prevFlightRef.current = { ...f, pos: [...f.pos] as Vec3 };
       setNewlyUnlockedPlanes([]);
 
       const m = createMission(mode, f, {
@@ -496,14 +500,18 @@ export const App: React.FC = () => {
         timeTrialCourse: opts?.timeTrialCourse,
         map,
       });
+      rendererRef.current.prepare(map, f.pos[0], f.pos[2]);
+      prevFlightRef.current = { ...f, pos: [...f.pos] as Vec3 };
       m.flightRegion = map;
-      m.routeStart = opts?.river ? 'river' : opts?.caldera ? 'caldera' : opts?.glacier ? 'glacier' : undefined;
+      m.routeStart = opts?.breach !== undefined ? 'breach' : opts?.river ? 'river' : opts?.caldera ? 'caldera' : opts?.glacier ? 'glacier' : undefined;
       if(m.timeTrialCourse) {
         const records = trialRecords(pilotLogRef.current, Boolean(m.powerGates));
         m.trialBest = records.bestTimeTrials[m.timeTrialCourse];
         m.trialBestSplits = records.bestSplits?.[m.timeTrialCourse];
       }
-      if (opts?.river) {
+      if (opts?.breach !== undefined) {
+        m.message = flyThrough(map).name.toUpperCase() + ' • Hold level through the gap';
+      } else if (opts?.river) {
         m.message = 'ALDER RIVER • Fly under the bridge, then bank right with the river';
       } else if (opts?.caldera) {
         m.message = 'ASHMOUTH CALDERA • Enter at 137 m · B airbrake · Four cardinal exits';
@@ -547,6 +555,7 @@ export const App: React.FC = () => {
         caldera: m.routeStart === 'caldera',
         glacier: m.routeStart === 'glacier',
         river: m.routeStart === 'river',
+        breach: m.routeStart === 'breach' ? m.flightRegion : undefined,
       });
     },
     [launchMode]
@@ -623,7 +632,11 @@ export const App: React.FC = () => {
     setViewIndex((v) => (v + 1) % views.length);
   }, []);
 
-  useEffect(() => crewRef.current!.startPresence(), []);
+  useEffect(() => {
+    const crew = crewRef.current!;
+    crew.onName = setCallsign;
+    return crew.startPresence();
+  }, []);
 
   // Wire Crew WebSocket callbacks
   useEffect(() => {
@@ -1085,6 +1098,7 @@ export const App: React.FC = () => {
               m.kills = own.points;
               m.message = own.message;
               m.incoming = own.incoming;
+              m.duel = snap.rules.mode === 'duel' && snap.rules.seats === 2;
               m.arena = snap.arena;
               m.outside = own.outside;
               m.score = [snap.score[own.team], snap.score[1 - own.team]];
@@ -1111,7 +1125,7 @@ export const App: React.FC = () => {
                     const cmd = sampleInput();
                     const sequence = crewRef.current!.sendControls(cmd, snap.matchId, lockView);
                     prevFlightRef.current = { ...f };
-                    Object.assign(f, prediction.step(f, cmd, curMap, sequence));
+                    Object.assign(f, prediction.step(f, followLock(cmd, f, m.target, m.lockProgress), curMap, sequence));
                     simTimeRef.current += CREW_STEP;
                     rememberPlayerTrail(f, simTimeRef.current);
                     crewAccumulator -= CREW_STEP;
@@ -1130,7 +1144,7 @@ export const App: React.FC = () => {
               const lessonBefore = m.lesson;
               const wingmen = m.allies.length;
               const formation = m.phase === 'ambush' && !m.intro?.launched;
-              stepFlight(f, formation ? {} : cmd, curMap, SIM_STEP, settingsRef.current.flightModel);
+              stepFlight(f, formation ? {} : followLock(cmd, f, m.target, m.lockProgress), curMap, SIM_STEP, settingsRef.current.flightModel);
               const ev = stepMission(m, f, cmd, curMap, SIM_STEP, lockView, prevFlightRef.current.pos);
 
               if (lessonBefore && !m.lesson && m.phase === 'combat') {
@@ -1416,7 +1430,9 @@ export const App: React.FC = () => {
               ? POWERS[m.pickup.power].name.toUpperCase() + ' • ' + POWER_DURATION + ' SECONDS'
               : m.approachUntil && m.time < m.approachUntil
                 ? `APPROACH • Weapons in ${Math.ceil(m.approachUntil - m.time)}s`
-                : m.approachUntil && m.time < m.approachUntil + 2.5 ? 'WEAPONS LIVE • Lock within 3 km'
+                : m.approachUntil && m.time < m.approachUntil + 2.5 ? 'WEAPONS LIVE • Track within 4.2 km'
+                : m.duel && m.enemies.length && dist3(m.enemies[0].pos, f.pos) > LOCK_RANGE && m.time < 21
+                  ? 'SEARCH • Watch for amber radar sweeps'
                 : m.message,
             phase: m.phase,
             chosenRelay: m.chosenRelay,
@@ -1607,6 +1623,7 @@ export const App: React.FC = () => {
 
       {scene === 'hangar' && (
         <Hangar
+          callsign={callsign}
           aircraft={currentPlaneSpec}
           livery={settings.liveries[currentPlaneSpec.id]??0}
           paint={index=>updateSettings({liveries:{...settings.liveries,[currentPlaneSpec.id]:index}})}
@@ -1955,7 +1972,7 @@ export const App: React.FC = () => {
       )}
 
       {modal === 'pilotlog' && (
-        <PilotLogModal pilotLog={pilotLog} onClose={() => setModal(null)} />
+        <PilotLogModal callsign={callsign} pilotLog={pilotLog} onClose={() => setModal(null)} />
       )}
 
       {modal === 'crew' && (
@@ -2009,6 +2026,9 @@ export const App: React.FC = () => {
             <div className="btn-row">
               <button className="primary" onClick={() => setModal(null)}>
                 Done
+              </button>
+              <button className="secondary" onClick={() => launchMode('endless', { breach: settings.map })}>
+                Fly through {flyThrough(settings.map).name}
               </button>
               <button className="secondary" onClick={() => launchMode('endless', { caldera: true })}>
                 Launch Ashmouth Caldera Run

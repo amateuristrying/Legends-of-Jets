@@ -1,3 +1,4 @@
+import { callsign, callsignCount, randomCallsign } from '../shared/callsigns.js';
 import { bad, reply } from './http.js';
 import { validateRules } from './match.js';
 
@@ -14,6 +15,7 @@ export class GuestDirectory {
   constructor() {
     this.sessions = new Map();
     this.codes = new Map();
+    this.names = new Set();
     this.retiredCodes = new Map();
     this.rooms = new Map();
     this.rate = new Map();
@@ -36,6 +38,7 @@ export class GuestDirectory {
   removePilot(pilot, now) {
     this.sessions.delete(pilot.token);
     this.codes.delete(pilot.code);
+    this.names.delete(pilot.name);
     this.retiredCodes.delete(pilot.code);
     this.retiredCodes.set(pilot.code, now + SESSION_LIFE);
     while (this.retiredCodes.size > SESSION_CAPACITY) {
@@ -85,7 +88,7 @@ export class GuestDirectory {
     }
   }
 
-  issue(ip, now) {
+  issue(ip, now, requested) {
     if (!this.allow('issue:' + ip, SESSION_LIMIT, now)) {
       return bad('Too many new codes requested. Try again in a minute.', 429);
     }
@@ -100,8 +103,13 @@ export class GuestDirectory {
       if (!this.codes.has(candidate) && !this.retiredCodes.has(candidate)) { code = candidate; break; }
     }
     if (!code) return bad('Could not assign a Crew code. Try again.', 503);
+    let index = Number.isInteger(requested) && requested >= 0 && requested < callsignCount ? requested : randomCallsign();
+    // There are more possible names than the directory's session limit.
+    while (this.names.has(callsign(index))) index = (index + 1) % callsignCount;
+    const name = callsign(index);
+    this.names.add(name);
     const pilot = {
-      id: crypto.randomUUID(), token: crypto.randomUUID(), code, name: 'Pilot ' + code,
+      id: crypto.randomUUID(), token: crypto.randomUUID(), code, name,
       expires: now + SESSION_LIFE, links: new Map(), rooms: new Set(),
     };
     this.sessions.set(pilot.token, pilot);
@@ -183,7 +191,7 @@ export class GuestDirectory {
 
   handle(path, { token, body = {}, ip }, now = Date.now()) {
     this.sweep(now);
-    if (path === '/session') return this.issue(ip, now);
+    if (path === '/session') return this.issue(ip, now, body.callsign);
     const pilot = this.sessions.get(token);
     if (!pilot || pilot.expires <= now) return bad('Your pilot code expired. Get a new code in Crew.', 401);
     pilot.expires = now + SESSION_LIFE;

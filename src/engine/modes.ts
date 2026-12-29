@@ -2,7 +2,7 @@ import { formAmbush, stepAmbush } from '../../shared/dead-air.js';
 import { powerGates, outOfRange, type Power } from './powers';
 import { collectPower, crossesGate, crewPowerGates } from '../../shared/power-rules.js';
 export { crossesGate } from '../../shared/power-rules.js';
-import { APPROACH_SECONDS, battleSpawn, createRearmRings, DIFFICULTY_LABELS, rearmThroughRing, type LockView } from '../../shared/combat-rules.js';
+import { APPROACH_SECONDS, duelSpawn, battleSpawn, createRearmRings, DIFFICULTY_LABELS, rearmThroughRing, type LockView } from '../../shared/combat-rules.js';
 import type {
   AircraftEntity,
   BotDifficulty,
@@ -197,11 +197,11 @@ export function hasApproach(mode: GameMode, level?: CampaignLevel) {
     (mode === 'story' && level !== undefined && ['dogfight', 'boss', 'survival'].includes(level.archetype));
 }
 
-function sendFormation(planes: AircraftEntity[], map: number, team: number) {
+function sendFormation(planes: AircraftEntity[], map: number, team: number, campaign = false) {
   planes.forEach((plane, i) => {
     const lane = team === 0 ? (i % 2 ? 1 : -1) * (1 + Math.floor(i / 2)) * 105
       : (i - (planes.length - 1) / 2) * 190;
-    const { pos, yaw } = battleSpawn(map, team, lane);
+    const { pos, yaw } = battleSpawn(map, team, lane, campaign);
     plane.pos = pos;
     plane.yaw = yaw;
     plane.pos[1] += (i % 3 - 1) * 24;
@@ -211,7 +211,7 @@ function sendFormation(planes: AircraftEntity[], map: number, team: number) {
 // Reinforcements enter from whichever end of the diagonal is farther away.
 function sendReinforcements(mission: MissionState, flight: FlightState, map: number) {
   const side = dist3(flight.pos, battleSpawn(map, 0).pos) > dist3(flight.pos, battleSpawn(map, 1).pos) ? 0 : 1;
-  sendFormation(mission.enemies, map, side);
+  sendFormation(mission.enemies, map, side, mission.mode === 'story');
 }
 
 function spawnEnemyWave(
@@ -351,8 +351,14 @@ export function createMission(
   function configuredMission() {
     if (hasApproach(mode, base.level)) {
       base.approachUntil = APPROACH_SECONDS;
-      sendFormation(base.enemies, map, 1);
-      sendFormation(base.allies, map, 0);
+      if (mode === 'skirmish' && base.skirmishConfig?.preset === '1v1') {
+        Object.assign(flight, duelSpawn());
+        Object.assign(base.enemies[0], duelSpawn(flight.pos));
+        base.duel = true;
+      } else {
+        sendFormation(base.enemies, map, 1, mode === 'story');
+        sendFormation(base.allies, map, 0, mode === 'story');
+      }
     }
     if (opts?.superpowers && !base.powerGates) {
       if (base.phase === 'ambush') base.powerGates = [];

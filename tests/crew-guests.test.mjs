@@ -70,3 +70,14 @@ test('a pilot cannot use a single session to guess unlimited codes', async () =>
   assert.equal(call(directory, '/invite', pilot, { code }).status, 429);
   assert.equal(call(directory, '/invite', pilot, { code }, 60_001).status, 404);
 });
+
+test('a new tab reserves a safe callsign independently from the invite code', async () => {
+  const directory = new GuestDirectory();
+  const join = callsign => directory.handle('/session', { ip, body: { callsign } }, 0).json();
+  const a = await join(3), b = await join(3), c = await join('Pilot BAD');
+  assert.equal(a.me.name, 'Delta-000');
+  assert.notEqual(a.me.name, b.me.name);
+  assert.match(c.me.name, /^[A-Z][a-z]+-\d{3}$/);
+  await call(directory, '/session/end', a);
+  assert.equal((await join(3)).me.name, a.me.name);
+});

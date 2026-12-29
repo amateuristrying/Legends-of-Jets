@@ -1,4 +1,4 @@
-import type { BotDifficulty, FlightState, Vec3, WeaponsState } from '../src/engine/types';
+import type { ControlInput, BotDifficulty, FlightState, Vec3, WeaponsState } from '../src/engine/types';
 
 export const STARTING_AMMO: Readonly<{ missiles: number; rockets: number }>;
 export function weaponState(
@@ -20,7 +20,14 @@ export const MISSILE_SPEED: number;
 export const MISSILE_LIFE: number;
 export const ROCKET_SPEED: number;
 export const ROCKET_LIFE: number;
-export function battleSpawn(map: number, team: number, lane?: number): { pos: Vec3; yaw: number };
+export function battleSpawn(map: number, team: number, lane?: number, campaign?: boolean): { pos: Vec3; yaw: number };
+export const ARENA_RADIUS: number;
+export const CANNON_LIFE: number;
+export const ACQUIRE_ANGLE: number;
+export const TRACK_ANGLE: number;
+export function duelSpawn(opponent?: Vec3, random?: () => number): { pos: Vec3; yaw: number };
+export function followLock(input: ControlInput, flight: FlightState, target: { pos: Vec3 } | null, progress: number): ControlInput;
+export function cannonHeading(nose: Vec3, muzzle: Vec3, target: { pos: Vec3 } | null): Vec3;
 export const LOCK_SECONDS: number;
 export type LockView = { cockpit: boolean; aspect: number };
 export type RearmRing = { id: number; pos: Vec3; yaw: number; radius: number; readyAt: number };

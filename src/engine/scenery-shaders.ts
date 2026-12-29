@@ -104,6 +104,23 @@ void main() {
     c=mix(c,vec3(.57,.82,.94),smoothstep(-.3,.45,reflect(ray,normal).y)*.73);
     c*=.53+.47*step(.11,fract((world.x+world.z)*.21));
   }
+  if((finish==8 || finish==9 || finish==10) && abs(normal.y)<.5) {
+    // Window bays in a battered concrete facade or a corrugated mill wall.
+    vec2 panel=vec2(world.x+world.z,world.y)/(finish==9?vec2(10.,16.):vec2(8.,9.));
+    vec2 uv=fract(panel);
+    float wear=needle(floor(panel));
+    c*=.68+.32*wear;
+    c*=.72+.28*step(.09,uv.y);
+    if(finish==9) c*=.85+.15*sin((world.x+world.z)*3.);
+    if(uv.x>.16 && uv.x<.84 && uv.y>.23 && uv.y<.82 && wear>.13) {
+      c=wear<.56?vec3(.065,.082,.092):vec3(.19,.28,.34);
+      if(uv.y<.3 || abs(uv.x-.5)<.033) c*=1.9;
+    }
+    if(finish==10) {
+      float growth=needle(floor(panel*vec2(.42,.19)))+.18*wear;
+      if(growth>.76) c=mix(c,vec3(.17,.31,.086),.75);
+    }
+  }
   if(finish==7) {
     // Irregular shelves of foliage taper to ragged edges on nearby trees.
     float bough=local.y*10.+.29*sin(world.x*1.6+world.z*.67);

@@ -1,6 +1,6 @@
 import { patchSize, terrainPatch } from './terrain-mesh';
 import { describe, it, expect } from 'vitest';
-import { maps, riverX, sites, turrets } from '../../shared/regions.js';
+import { flyThrough, maps, riverX, sites, turrets } from '../../shared/regions.js';
 import { newFlight, SIM_STEP, stepFlight } from './flight';
 import { buildSite } from './scenery';
 import { PineForest, pineMesh } from './forest';
@@ -136,4 +136,21 @@ it('preserves all shared edges with less distant geometry and consistent face wi
     expect(minCross).toBeGreaterThan(0);
     expect(edge.size).toBe((4 * patchSize) / 8);
   }
+});
+
+describe('Fly-through architecture', () => {
+  it.each([0, 1, 2])('keeps map %i clear through the breach but solid at the sides', map => {
+    const { start, name } = flyThrough(map);
+    const site = sites[map].find(s => s.name === name)!;
+    const village = sites[map].find(s => s.kind === 'village')!;
+    const flight = newFlight(2, start);
+    for (let i=0; i < 8 / SIM_STEP && flight.pos[2] < site.z + 180 && !flight.death; i++) {
+      stepFlight(flight, {}, map, SIM_STEP);
+    }
+    expect(flight.death).toBe(0);
+    expect(flight.pos[2]).toBeGreaterThanOrEqual(site.z + 180);
+    expect(solidAt(site.x + 90, start[1], site.z, map, 4)).toBe(true);
+    expect(solidAt(site.x, site.y + (map ? 240 : 110), site.z, map, 4)).toBe(true);
+    expect(solidAt(village.x - 62, village.y + 12, village.z - 46, map)).toBe(true);
+  });
 });

@@ -1,5 +1,5 @@
 import { RESCUE_DURATION } from './flight';
-import { BOOST_EVADE_RADIUS, BOT_HULL, CANNON_DAMAGE, CANNON_SPEED, MISSILE_DAMAGE, MISSILE_SPEED, MISSILE_LIFE, ROCKET_DAMAGE, ROCKET_SPEED, ROCKET_LIFE, weaponState, cannonLead, hitSegment, stepFlarePattern, trackLock, type LockView } from '../../shared/combat-rules.js';
+import { BOOST_EVADE_RADIUS, BOT_HULL, CANNON_DAMAGE, CANNON_SPEED, MISSILE_DAMAGE, MISSILE_SPEED, MISSILE_LIFE, ROCKET_DAMAGE, ROCKET_SPEED, ROCKET_LIFE, weaponState, CANNON_LIFE, cannonHeading, hitSegment, stepFlarePattern, trackLock, type LockView } from '../../shared/combat-rules.js';
 import type {
   AircraftEntity,
   BossProfile,
@@ -250,21 +250,13 @@ export function updatePlayerWeapons(
       arms.overheated = true;
       tell(mission, 'GUN OVERHEATED • Cooling');
     }
-    let heading = nose;
-    let assisted = false;
-    if (target) {
-      const aimPos = isAircraft(target) ? cannonLead(muzzle, target) : target.pos;
-      const direction = norm(sub(aimPos, muzzle));
-      if (dot(heading, direction) > 0.65) {
-        assisted = true;
-        heading = direction;
-      }
-    }
+    const heading = cannonHeading(nose, muzzle, target);
+    const assisted = heading !== nose;
     mission.shots.push({
       kind: 'tracer',
       pos: muzzle,
       velocity: scale(heading, CANNON_SPEED),
-      life: 0.9,
+      life: CANNON_LIFE,
       size: 2.8,
       damage: CANNON_DAMAGE,
       assisted,
@@ -279,7 +271,7 @@ export function updatePlayerWeapons(
       tell(mission, 'MISSILE • Hold target in the reticle until locked');
     } else {
       arms.missiles--;
-      arms.missileDelay = 0.45;
+      arms.missileDelay = 2.4;
       firedMissile = true;
       mission.shots.push({
         kind: 'missile',
@@ -668,6 +660,7 @@ export function stepAircraftAI(
   const toTarget = norm(sub(liveTarget.pos, ac.pos));
   const aimDot = dot(forward(ac.yaw, ac.pitch), toTarget);
 
+  const skilled = ac.difficulty === 'ace' || ac.difficulty === 'legend';
   // Cannon bursts (hostiles & friendly wingmen now both fire cannons!)
   ac.gunBurst = Math.max(0, ac.gunBurst - dt);
   if (
@@ -683,7 +676,6 @@ export function stepAircraftAI(
         : ac.difficulty === 'legend' ? 0.135 : ac.difficulty === 'ace'
           ? 0.16
           : 0.26;
-    const skilled = ac.difficulty === 'ace' || ac.difficulty === 'legend';
     const intercept = skilled && 'yaw' in liveTarget
       ? norm(add(sub(liveTarget.pos, ac.pos), scale(forward(liveTarget.yaw, liveTarget.pitch),
           liveTarget.speed * range / 880 * (ac.difficulty === 'legend' ? 1 : .78))))
@@ -702,13 +694,14 @@ export function stepAircraftAI(
   // Missile launches
   ac.fire -= dt;
   const playerStealth = !ac.friendly && liveTarget === flight ? (planes[flight.type]?.stealthFactor ?? 1) : 1;
-  const maxLockRange = 710 * playerStealth;
+  const ranged = !ac.friendly && (mission.mode === 'survival' || mission.mode === 'skirmish');
+  const maxLockRange = (ranged ? (skilled ? 2350 : 1550) : 710) * playerStealth;
   if (
     ac.fire <= 0 &&
     ac.missiles > 0 &&
     range > 180 &&
     range < maxLockRange &&
-    aimDot > 0.9 &&
+    aimDot > (ranged ? .988 : .9) &&
     clearPath(ac.pos, liveTarget.pos, map)
   ) {
     const activeMissilesOnTarget = mission.shots.filter(
@@ -731,7 +724,7 @@ export function stepAircraftAI(
           kind: ac.friendly ? 'missile' : 'enemyMissile',
           pos: ac.pos,
           velocity: scale(toTarget, ac.friendly ? 340 : 230),
-          life: 4.8,
+          life: ranged ? 11 : 4.8,
           size: 5.5,
           target: liveTarget,
           damage: ac.friendly ? 95 : 36,
@@ -1033,7 +1026,7 @@ export function updateShots(
     let consumed = false;
     for (const enemy of mission.enemies) {
       if (enemy.hp <= 0) continue;
-      const hitRadius = shot.kind === 'missile' ? 18 : shot.kind === 'rocket' ? 17 : shot.assisted === false ? 4.5 : 11;
+      const hitRadius = shot.kind === 'missile' ? 18 : shot.kind === 'rocket' ? 17 : shot.assisted === undefined ? 11 : 4.5;
       if (!hitSegment(enemy.pos, prevPos, shot.pos, hitRadius)) continue;
       enemy.hp = Math.max(0, enemy.hp - shot.damage);
       shot.life = 0;

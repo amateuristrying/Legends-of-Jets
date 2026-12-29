@@ -4,11 +4,12 @@ import { countClearedLevels, isPlaneUnlocked } from '../engine/storage';
 import { planes } from '../engine/world';
 
 interface Props {
+  callsign: string;
   pilotLog: PilotLog;
   onClose: () => void;
 }
 
-export const PilotLogModal: React.FC<Props> = ({ pilotLog, onClose }) => {
+export const PilotLogModal: React.FC<Props> = ({ callsign, pilotLog, onClose }) => {
   const cleared = countClearedLevels(pilotLog);
   const sRanks = Object.values(pilotLog.campaignProgress).filter((r) => r.rank === 'S').length;
   const mins = Math.floor(pilotLog.flightSeconds / 60);
@@ -25,7 +26,7 @@ export const PilotLogModal: React.FC<Props> = ({ pilotLog, onClose }) => {
         <button className="close-btn" aria-label="Close dialog" onClick={onClose}>
           ×
         </button>
-        <span className="eyebrow">SERVICE RECORD</span>
+        <span className="eyebrow">SERVICE RECORD · {callsign}</span>
         <h2>Pilot Log &amp; Unlocks</h2>
 
         <div className="kpi-grid">

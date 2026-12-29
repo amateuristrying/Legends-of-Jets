@@ -23,24 +23,24 @@ export function weaponState(spec, loadout) {
 export const BOT_HULL = { standard: 100, veteran: 125, ace: 150, legend: 175 };
 export const DIFFICULTY_LABELS = { standard: 'Easy', veteran: 'Medium', ace: 'Hard', legend: 'Legend' };
 export const CREW_RESCUE_SECONDS = 1.45;
-export const CANNON_DAMAGE = 20;
+export const CANNON_DAMAGE = 12;
 export const CANNON_SPEED = 1020;
 export const MISSILE_DAMAGE = 80;
 export const ROCKET_DAMAGE = 95;
 export const CREW_ROCKET_DAMAGE = 58;
 export const BOOST_EVADE_RADIUS = 135;
 export const APPROACH_SECONDS = 10;
-export const LOCK_RANGE = 3000;
+export const LOCK_RANGE = 4200;
 export const MISSILE_SPEED = 420;
-export const MISSILE_LIFE = 11;
+export const MISSILE_LIFE = 15;
 export const ROCKET_SPEED = 600;
-export const ROCKET_LIFE = 6;
+export const ROCKET_LIFE = 7.5;
 
 // The three regions use different diagonals. Every lane faces the center,
 // above the highest terrain, and leaves clearance for a wingman to bank.
-export function battleSpawn(map, team, lane = 0) {
+export function battleSpawn(map, team, lane = 0, campaign = false) {
   const [dx, dz] = [[-1640, -1680], [1670, -1650], [-1700, 1620]][map] ?? [-1640, -1680];
-  const side = team === 0 ? 1 : -1;
+  const side = (team === 0 ? 1 : -1) * (campaign ? 1 : 1.54);
   const yaw = Math.atan2(-dx * side, -dz * side);
   return {
     pos: [dx * side + Math.cos(yaw) * lane, 740, dz * side - Math.sin(yaw) * lane],
@@ -48,7 +48,28 @@ export function battleSpawn(map, team, lane = 0) {
   };
 }
 
-export const LOCK_SECONDS = 0.35;
+export const ARENA_RADIUS = 4200;
+export const LOCK_SECONDS = 1.15;
+export const ACQUIRE_ANGLE = 4 * Math.PI / 180;
+export const TRACK_ANGLE = 8 * Math.PI / 180;
+export const CANNON_LIFE = 1.25;
+const acquisition = Math.cos(ACQUIRE_ANGLE);
+const retention = Math.cos(TRACK_ANGLE);
+const correction = Math.cos(1.8 * Math.PI / 180);
+
+// Spawn above the terrain cap, heading inland on intersecting, non-mirrored routes.
+// For a respawn the surviving pilot supplies the bearing to avoid.
+export function duelSpawn(opponent, random = Math.random) {
+  const bearing = opponent
+    ? Math.atan2(opponent[0], opponent[2]) + (random() < .5 ? -1 : 1) * (2.14 + random() * .76)
+    : random() * 2 * Math.PI;
+  const radius = ARENA_RADIUS - 660 + random() * 330;
+  return {
+    pos: [Math.sin(bearing) * radius, 720 + random() * 145, Math.cos(bearing) * radius],
+    yaw: bearing + Math.PI + (random() - .5) * .48,
+  };
+}
+
 const FLARE_COOLDOWN = 4.2;
 const FLARE_SPACING = 0.44;
 const FLARE_BLOOM = 0.14;
@@ -76,60 +97,60 @@ export function chaseFraming(flight, aspect) {
   return { distance, rise: distance * .345, lift: distance * .181, fov: .56 + flight.boost * .085 };
 }
 
+// Measure the angle at the gun sight, independent of phone aspect and camera zoom.
 export function trackLock(current, targets, flight, dt, view, visible) {
-  if (!targets.length) return current.target ? { target: null, progress: 0 } : current;
   const nose = heading(flight.yaw, flight.pitch);
-  const {distance:chaseDistance,rise,lift,fov:chaseFov} = chaseFraming(flight,view.aspect);
-  const eye = nose.map((value, i) => value * (view.cockpit ? 4 : -chaseDistance) +
-    (i === 1 ? (view.cockpit ? 3 : rise) : 0));
-  const cameraPitch = view.cockpit ? flight.pitch : Math.atan2(
-    nose[1] * (chaseDistance + 15) - rise + lift,
-    Math.cos(flight.pitch) * (chaseDistance + 15)
-  );
-  const front = heading(flight.yaw, cameraPitch);
-  const right = [Math.cos(flight.yaw), 0, -Math.sin(flight.yaw)];
-  const up = [-front[1] * Math.sin(flight.yaw), Math.cos(cameraPitch), -front[1] * Math.cos(flight.yaw)];
-  const roll = view.cockpit ? flight.roll : flight.bank * 0.16;
-  const sin = Math.sin(roll), cos = Math.cos(roll);
-  const fov = view.cockpit ? 0.74 : chaseFov;
-  const project = offset => {
-    const relative = subtract(offset, eye);
-    const depth = dot(relative, front);
-    if (depth < 4) return null;
-    const horizontal = dot(relative, right), vertical = dot(relative, up);
-    return {
-      x: (horizontal * cos + vertical * sin) / (depth * fov * view.aspect),
-      y: (vertical * cos - horizontal * sin) / (depth * fov),
-    };
-  };
-  const point = target => {
-    const offset = subtract(target.pos, flight.pos);
-    const range = Math.hypot(...offset);
-    if (dot(offset, nose) < 9 || range > LOCK_RANGE + 350) return null;
-    const marker = project(offset);
-    return marker && { ...marker, range };
-  };
-  const previous = current.target;
-  if (previous && current.progress >= 1 && targets.includes(previous)) {
-    const marker = point(previous);
-    if (marker && Math.abs(marker.x) <= 1 && Math.abs(marker.y) <= 1 && visible(previous)) return current;
-  }
-
-  let target = null, best = Infinity;
-  const cursor = project(nose.map(value => value * 750));
+  let target = null, best = -Infinity;
   for (const candidate of targets) {
-    const marker = point(candidate);
-    if (!marker || !cursor) continue;
-    const radius = Math.hypot((marker.x - cursor.x) / 0.22, (marker.y - cursor.y) / 0.27);
-    const score = radius + marker.range / LOCK_RANGE;
-    if (radius <= 1 && marker.range <= LOCK_RANGE && score < best && visible(candidate)) {
-      target = candidate;
+    const delta = subtract(candidate.pos, flight.pos);
+    const range = Math.hypot(...delta);
+    if (range < 10 || range > LOCK_RANGE) continue;
+    const alignment = dot(delta, nose) / range;
+    const tracking = candidate === current.target && current.progress >= 1;
+    if (alignment < (tracking ? retention : acquisition)) continue;
+    if (tracking) {
+      if (visible(candidate)) return current;
+      continue;
+    }
+    // Favor a track already charging over small movements between close wingmen.
+    const score = alignment + (candidate === current.target ? .0008 : 0) - range / LOCK_RANGE * .00025;
+    if (score > best && visible(candidate)) {
       best = score;
+      target = candidate;
     }
   }
   if (!target) return { target: null, progress: 0 };
-  const progress = target === previous && current.progress < 1 ? current.progress : 0;
-  return { target, progress: Math.min(1, progress + dt / LOCK_SECONDS) };
+  const elapsed = target === current.target ? current.progress : 0;
+  return { target, progress: Math.min(1, elapsed + dt / LOCK_SECONDS + 1e-12) };
+}
+
+// Only reinforce deliberate steering toward the target. Neutral or opposing
+// input never tracks a moving aircraft on the pilot's behalf.
+export function followLock(input, flight, target, progress) {
+  if (!target || progress < 1 || flight.death || flight.stalling || flight.flameout ||
+      (!input.turn && !input.pitch)) return input;
+  const delta = subtract(target.pos, flight.pos);
+  const range = Math.hypot(...delta);
+  if (range < 10 || range > LOCK_RANGE || dot(delta, heading(flight.yaw, flight.pitch)) < acquisition * range) return input;
+  const yaw = (delta[0] * Math.cos(flight.yaw) - delta[2] * Math.sin(flight.yaw)) / range;
+  const pitch = Math.atan2(delta[1], Math.hypot(delta[0], delta[2])) - flight.pitch;
+  const nudge = (axis, error) => {
+    if (axis * error <= 0) return axis;
+    // Soften full keyboard inputs near the center to prevent overshoot.
+    const limit = .82 + .18 * Math.min(1, Math.abs(error) / ACQUIRE_ANGLE);
+    const assisted = axis + error * Math.min(.9, Math.abs(axis) * 3);
+    return Math.max(-limit, Math.min(limit, assisted));
+  };
+  return { ...input, turn: nudge(input.turn, yaw), pitch: nudge(input.pitch, pitch) };
+}
+
+export function cannonHeading(nose, muzzle, target) {
+  if (!target) return nose;
+  const aim = 'speed' in target ? cannonLead(muzzle, target) : target.pos;
+  const delta = subtract(aim, muzzle);
+  const range = Math.hypot(...delta);
+  if (!range || range > CANNON_SPEED * CANNON_LIFE || dot(delta, nose) < range * correction) return nose;
+  return delta.map(value => value / range);
 }
 
 export function hitSegment(point, from, to, radius) {

@@ -214,8 +214,8 @@ export const CrewModal: React.FC<Props> = ({
         ) : profile && (
           <>
             <span className="eyebrow">SQUADRON · PILOT CODE {profile.me.code}</span>
-            <h2>Your Crew</h2>
-            <p>Share this code with a friend and keep this tab open. Reloading gives you a new code.</p>
+            <h2>{profile.me.name}</h2>
+            <p>Share this code with a friend and keep this tab open. Reloading gives you a new callsign and code.</p>
             <div className="btn-row" style={{ marginBottom: 14 }}>
               <button
                 className="secondary"

@@ -242,12 +242,13 @@ export interface MissionState {
   levelId?: number;
   level?: CampaignLevel;
   skirmishConfig?: SkirmishConfig;
+  duel?: boolean;
   timeTrialCourse?: TrialCourse;
   trialSplits?: number[];
   trialBest?: number;
   trialBestSplits?: number[];
   flightRegion?: number;
-  routeStart?: 'glacier' | 'caldera' | 'river';
+  routeStart?: 'glacier' | 'caldera' | 'river' | 'breach';
   phase:
     | 'ambush'
     | 'combat'

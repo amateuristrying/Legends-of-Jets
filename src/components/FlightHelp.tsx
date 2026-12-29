@@ -23,9 +23,17 @@ export function FlightHelp({ settings, close }: { settings: GameSettings; close:
       ],
     ],
     [
+      'How do I find my opponent and keep a lock?',
+      [
+        'In a duel, watch the edge of your radar. An amber sweep shows the general direction of a distant opponent every five seconds. Turn toward it and close to 4.2 km for a precise contact.',
+        'Hold the enemy inside the sight for 1.15 seconds. Follow the green box as it moves. A sharp turn or cover breaks the lock.',
+        'Inside cannon range, aim at the small circle ahead of the aircraft. The gun only corrects small errors. Fire in bursts.',
+      ],
+    ],
+    [
       'Where should I start?',
       [
-        'Try Free Flight to practice. Survival sends waves of enemies. Team Battle offers duels and team fights against bots. In these battles, use the first ten seconds to position yourself and line up a shot.',
+        'Try Free Flight to practice. For a low pass, select a map and choose Fly through. Survival sends waves of enemies. Team Battle offers duels and team fights against bots. In these battles, use the first ten seconds to position yourself and line up a shot.',
         'Select Story and press Play to open the campaign. The first mission teaches you how to dodge missiles. Time Trials records your fastest route through the gates.',
       ],
     ],
@@ -40,7 +48,7 @@ export function FlightHelp({ settings, close }: { settings: GameSettings; close:
       'What do the weapon colors mean?',
       [
         `Hold Fire or ${key('gun')} for the cannon. The red fill shows heat. Release to cool down. Solid red means the gun is overheated.`,
-        `On mobile, use the circular arrows to swap weapons, then tap the launcher. Red means empty. Line up an enemy within 3 km and wait for green before firing a guided missile (${key('missile')}). Rockets (${key('rocket')}) fly straight, so aim ahead of moving planes.`,
+        `On mobile, use the circular arrows to swap weapons, then tap the launcher. Red means empty. Line up an enemy within 4.2 km and wait for green before firing a guided missile (${key('missile')}). Rockets (${key('rocket')}) fly straight, so aim ahead of moving planes.`,
         'Start with two missiles and six rockets. Green rings refill missiles and flares. The central depot also restores rockets, fuel and hull.',
       ],
     ],

@@ -1,6 +1,6 @@
 // Local architecture in metres. Each site becomes one immutable, interleaved mesh.
 // The last byte identifies a surface, so windows, steel and lights share a draw call.
-import { labBlocks, turrets, type Site } from '../../shared/regions.js';
+import { cabins, factoryBlocks, ruinBlocks, labBlocks, turrets, type Site } from '../../shared/regions.js';
 import type { Vec3 } from './types';
 import { add, cross, norm, scale, sub } from './world';
 
@@ -296,9 +296,112 @@ function lighthouse(m: Mesh) {
   m.round(0, 104, 0, 14, 1, 10, red);
 }
 
+// Static shells use a procedural facade material so rows of windows need no extra geometry.
+function industrialSite(m: Mesh) {
+  const plant = m.site.kind === 'foundry';
+  const ivy = m.site.climate === 'ivy';
+  const concrete = plant ? 0xa85e3d : ivy ? 0x92947b : 0xa4b1bf;
+  const edge = plant ? 0x623b2c : ivy ? 0x526443 : 0x526372;
+  const cap = plant ? 0x7f4734 : ivy ? 0x728c38 : 0xe3eaf0;
+  const blocks = plant ? factoryBlocks : ruinBlocks;
+  m.box(0, -.2, 0, 260, 5, plant ? 190 : 126, 0x505257, MASONRY);
+  for (const [i, [x,z,w,d,base,top]] of blocks.entries()) {
+    if (plant && i >= 5) {
+      m.round(x, 0, z, 12, 8.5, top, concrete, MASONRY);
+      for (let j = 1; j <= 3; j++) m.round(x, top - j*14, z, 10, 10, 7, white);
+      m.round(x, top - 3, z, 10, 10, 4, dark, METAL);
+      m.box(x, top + 1, z, 3, 3, 3, red, BEACON);
+      continue;
+    }
+    m.box(x, (top + base)/2, z, w, top-base, d, concrete, plant ? 9 : ivy ? 10 : 8);
+    m.box(x, top, z, w+1, 2, d+1, cap, MASONRY);
+    for (const side of sides) {
+      const faceZ = z + side * (d/2 + .5);
+      for (const flank of sides) {
+        m.box(x + flank*(w/2 - 2), (top+base)/2, faceZ, 4, top-base, 1.6, edge, METAL);
+      }
+      if (plant) continue;
+      // Shattered edges, leaning spandrels, icicles and trailing vines.
+      for (let j = 0; j < 10; j++) {
+        const t = ((j*37 + i*17) % 97) / 97;
+        const px = x + w * ((j + .5)/10 - .5);
+        const drop = Math.min(top-base, (ivy ? 58 : 18) * t + 3);
+        m.face([px-4,top,faceZ],[px+4,top,faceZ],[px-1,top-drop,faceZ+side*1.6],
+          ivy && j%2 ? 0x435b21 : cap);
+        if (j%2) m.beam([px,top,faceZ], [px+t*6-2,top+4+t*11,faceZ+side*3], .8, .8, dark);
+      }
+      if (i === 3 || i === 6 || i === 7) {
+        for (let k=0;k<9;k++) {
+          const px = x + w*(k/9-.45);
+          m.face([px-5,base,faceZ],[px+5,base,faceZ],[px+4,base-5-(k*11%15),faceZ-side*2],edge);
+          m.beam([px,base,faceZ],[px-3,base-13-(k*7%12),faceZ],.8,.8,ivy ? 0x658037 : steel);
+        }
+      }
+    }
+  }
+  if (plant) {
+    // Open-ended mill, missing roof panels and a central overhead gantry.
+    for (const side of sides) {
+      for (let z=-80;z<=80;z+=20) {
+        m.box(59*side, 51, z, 4, 100, 4, dark, METAL);
+        m.box(56*side, 45, z, 2, 5, 2, 0xffb343, LIGHT);
+        if (z%40 === 0) m.beam([side*59,74,z],[side*36,99,z],3,5,steel,METAL);
+      }
+      for (let j=0;j<3;j++) {
+        m.round(83*side, side<0 ? 120:109, j*44-44, 15, 15, 19, steel, METAL);
+      }
+    }
+    for (const z of [-78,0,78]) {
+      for (let k=-54;k<54;k+=12) {
+        m.beam([k,108,z-11],[k+10,119,z-11],3,3,0xffa230);
+        m.beam([k,119,z+11],[k+10,108,z+11],3,3,0xffa230);
+      }
+      m.box(0,119,z,122,3,24,steel,METAL);
+    }
+  }
+  // Broken slabs sit outside the clear flight corridor.
+  for (let j=0;j<24;j++) {
+    const x = (j%2 ? 1 : -1)*(69 + j*23%58);
+    const z = (j%4 < 2 ? 1 : -1)*(plant ? 92 : 48 + j*17%33);
+    m.beam([x,2,z], [x+8,6+j*13%15,z+5], 7+j%9, 6, j%2 ? concrete : edge, MASONRY);
+  }
+}
+
+function settlement(m: Mesh) {
+  const snow = m.site.climate === 'ice';
+  const roofs = [0xb14832, 0x25738b, 0xda9339];
+  m.box(0, .2, 0, 191, 4, 12, slate, ROAD);
+  for (const [i, [x,z,w,d,,h]] of cabins.entries()) {
+    const eave = h-10;
+    m.box(x, eave/2, z, w, eave, d, i%2 ? 0xcfb393 : white, MASONRY);
+    for (const side of sides) {
+      const front = z+side*d/2;
+      m.face([x-w/2,eave,front], [x+w/2,eave,front], [x,h,front], stone, MASONRY);
+      m.beam([x,h,z], [x+side*(w/2+2),eave-1,z], d+4, 2.5, snow && i%2 ? white : roofs[i%3]);
+      for (let j=5;j<eave;j+=8) {
+        for (const dx of [-10,0,10]) m.box(x+dx, j, front, 4, 5, 1, i%2 && dx ? 0xfcb963 : dark, i%2 && dx ? LIGHT : GLASS);
+      }
+    }
+    m.box(x+6,h-3,z+6,4,14,4,steel);
+    m.box(x,5,z-Math.sign(z)*d/2,6,10,2,dark);
+    m.beam([x,2,z], [x,2,0], 6, .6, stone);
+  }
+  for (const x of [-85,85]) {
+    m.box(x, 17, 8, .8, 32, .8, steel);
+    m.box(x, 33, 8, 3, 2, 3, 0xffce84, LIGHT);
+  }
+}
+
 export function buildSite(site: Site) {
   const mesh = new Mesh(site);
   switch (site.kind) {
+    case 'ruin':
+    case 'foundry':
+      industrialSite(mesh);
+      break;
+    case 'village':
+      settlement(mesh);
+      break;
     case 'bridge':
       bridge(mesh);
       break;

@@ -1,5 +1,5 @@
 import { collectPower, crewPowerGates } from '../shared/power-rules.js';
-import { APPROACH_SECONDS, battleSpawn, BOOST_EVADE_RADIUS, BOT_HULL, CREW_RESCUE_SECONDS, CANNON_DAMAGE, CREW_ROCKET_DAMAGE, MISSILE_DAMAGE, createRearmRings, hitSegment, rearmThroughRing } from '../shared/combat-rules.js';
+import { APPROACH_SECONDS, ARENA_RADIUS, duelSpawn, followLock, battleSpawn, BOOST_EVADE_RADIUS, BOT_HULL, CREW_RESCUE_SECONDS, CANNON_DAMAGE, CREW_ROCKET_DAMAGE, MISSILE_DAMAGE, createRearmRings, hitSegment, rearmThroughRing } from '../shared/combat-rules.js';
 import {
   add,
   CENTRAL_REFUEL_RADIUS,
@@ -19,7 +19,7 @@ import { newFlight, stepFlight } from './sim/flight.js';
 import { updateLock, updateWeapons, weapons } from './sim/mission.js';
 
 export const STEP = 1 / 40;
-export const ARENA_RADIUS = 2700;
+export { ARENA_RADIUS };
 export const OUTSIDE_SECONDS = 10;
 export const ARENA_CENTER = [0, 0, 0];
 const IDLE = {
@@ -66,9 +66,9 @@ export function normalizeInput(input) {
   };
 }
 
-function spawn(pilot, map, seats = 4) {
+function spawn(pilot, map, seats, entry) {
   const initial = !pilot.flight;
-  const { pos, yaw } = battleSpawn(map, pilot.team, (pilot.slot - (seats - 1) / 2) * 112);
+  const { pos, yaw } = entry ?? battleSpawn(map, pilot.team, (pilot.slot - (seats - 1) / 2) * 112);
   if (initial) pilot.flight = newFlight(pilot.type, pos);
   else Object.assign(pilot.flight, newFlight(pilot.type, pos), { recovered: true });
   pilot.flight.yaw = yaw;
@@ -81,7 +81,7 @@ function spawn(pilot, map, seats = 4) {
   pilot.armory.lockProgress = 0;
 }
 
-function makePilot(record, slot, team, map, seats = 4, botDifficulty = null) {
+function makePilot(record, slot, team, map, seats, botDifficulty = null, entry) {
   const pilot = {
     id: record.id,
     name: record.name,
@@ -105,18 +105,20 @@ function makePilot(record, slot, team, map, seats = 4, botDifficulty = null) {
     inputAck: 0,
     armory: { arms: weapons(record.plane), phase: 'arena', effects: [], shots: [], event: 0, message: '' },
   };
-  spawn(pilot, map, seats);
+  spawn(pilot, map, seats, entry);
   return pilot;
 }
 
 export function createMatch(rules, members, now) {
+  const first = rules.mode === 'duel' && rules.seats === 2 ? duelSpawn() : null;
+  const entries = first ? [first, duelSpawn(first.pos)] : [];
   const match = {
     rules,
     phase: 'playing',
     start: now,
     end: now + rules.seconds * 1000,
     time: 0,
-    pilots: members.map((member, slot) => makePilot(member, slot, rules.mode === 'duel' ? slot % 2 : 0, rules.map, rules.seats)),
+    pilots: members.map((member, slot) => makePilot(member, slot, rules.mode === 'duel' ? slot % 2 : 0, rules.map, rules.seats, null, entries[slot])),
     shots: [],
     effects: [],
     winner: null,
@@ -211,7 +213,7 @@ function decideBot(match, pilot, dt) {
     brake: !(legend && inbound) && Math.abs(turn) > 1.05 && distance < 420,
     roll: false,
     fire: Boolean(target) && !retreat && firing && distance < (legend ? 810 : 660) && aim > bot.aim && pilot.armory.arms.heat < 0.9,
-    missile: Boolean(target) && !retreat && bot.missiles && distance > 125 && distance < 630 * stealth && aim > 0.972 && !tooLow,
+    missile: Boolean(target) && !retreat && bot.missiles && distance > 125 && distance < (legend ? 2600 : 1850) * stealth && aim > 0.972 && !tooLow,
     rocket: false,
     flare: bot.flare && inbound,
   };
@@ -267,7 +269,7 @@ function flyShot(match, shot, dt) {
     return;
   }
   if (shot.decoyed) return;
-  const hitRadius = shot.kind === 'missile' ? 18 : shot.kind === 'rocket' ? 17 : shot.assisted === false ? 4.5 : 11;
+  const hitRadius = shot.kind === 'missile' ? 18 : shot.kind === 'rocket' ? 17 : shot.assisted === undefined ? 11 : 4.5;
   const damage = shot.kind === 'missile' ? MISSILE_DAMAGE : shot.kind === 'rocket' ? CREW_ROCKET_DAMAGE : CANNON_DAMAGE;
   for (const pilot of match.pilots) {
     if (pilot.team === shot.owner.team || pilot.flight.death > 0 || pilot.spawnShield > 0) continue;
@@ -303,8 +305,14 @@ export function tickMatch(match, now, dt = STEP) {
     pilot.inputAck = pilot.inputSequence;
     const alive = pilot.flight.death <= 0;
     const previousPos = pilot.flight.pos;
-    stepFlight(pilot.flight, command, map, dt);
-    if (pilot.flight.recovered) { spawn(pilot, map, match.rules.seats); continue; }
+    const steering = pilot.bot ? command : followLock(command, pilot.flight, pilot.armory.target, pilot.armory.lockProgress);
+    stepFlight(pilot.flight, steering, map, dt);
+    if (pilot.flight.recovered) {
+      const opponent = match.rules.mode === 'duel' && match.rules.seats === 2
+        ? match.pilots.find(other => other !== pilot) : null;
+      spawn(pilot, map, match.rules.seats, opponent ? duelSpawn(opponent.flight.pos) : undefined);
+      continue;
+    }
     if (alive && pilot.flight.death > 0) { defeat(match, pilot, null, 'TERRAIN COLLISION'); continue; }
     if (!alive) {
       if (!pilot.bot) pilot.input.missile = pilot.input.rocket = pilot.input.flare = pilot.input.roll = false;

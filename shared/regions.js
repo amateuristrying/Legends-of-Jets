@@ -5,14 +5,14 @@ export const maps = [
     name: 'Ember Canyon',
     region: 'THE RED FRONTIER',
     landmarkName: 'Ashmouth Caldera',
-    description: 'Fly under the steel span at Red Narrows or follow the relay masts to the caldera tunnels.',
+    description: 'Skim the furnaces at Cinder Works, then fly through the open factory hall.',
   },
   {
     id: 1,
     name: 'Frostline Reach',
     region: 'THE NORTHERN FRONT',
     landmarkName: 'Glacier Vault',
-    description: 'Dive through the castle courtyard into Glacier Vault and escape through the ice tunnels.',
+    description: 'Thread the breach in Hollow Heights or dive through Winterhold Castle into Glacier Vault.',
   },
   {
     id: 2,
@@ -20,7 +20,7 @@ export const maps = [
     region: 'THE RIVERLANDS',
     landmarkName: 'Alder River',
     description:
-      'Follow the Alder through deep pine forest, under the suspension bridge and past a research station.',
+      'Fly through the overgrown Ivy Towers and follow the Alder under the suspension bridge.',
   },
 ];
 
@@ -33,11 +33,15 @@ export const sites = [
     { kind: 'tower', name: 'Copper Relay', x: 430, z: -585, y: 136, rise: 215, pad: 43 },
     { kind: 'dish', name: 'Echo Array', x: -725, z: -210, y: 244, rise: 124, pad: 90 },
     { kind: 'peak', name: 'Ashmouth Caldera', x: 0, z: 0, y: 422, rise: 0 },
+    { kind: 'foundry', name: 'Cinder Works', x: 855, y: 134, z: 510, rise: 226, pad: 169, climate: 'rust' },
+    { kind: 'village', name: 'Dustfall', x: -804, y: 225, z: 648, rise: 42, pad: 114, climate: 'rust' },
   ],
   [
     { kind: 'castle', name: 'Winterhold Castle', x: 0, z: 0, y: 389, rise: 155 },
     { kind: 'light', name: 'Northwatch', x: -660, z: -480, y: 52, rise: 113, pad: 38 },
     { kind: 'dish', name: 'Polar Station', x: 580, z: 275, y: 48, rise: 124, pad: 90 },
+    { kind: 'ruin', name: 'Hollow Heights', x: -795, y: 29, z: 490, rise: 341, pad: 169, climate: 'ice' },
+    { kind: 'village', name: 'Haven Point', x: 930, y: 36, z: 652, rise: 42, pad: 114, climate: 'ice' },
   ],
   [
     {
@@ -54,8 +58,17 @@ export const sites = [
     { kind: 'tower', name: 'Pine Ridge', x: -570, z: 225, y: 220, rise: 180, pad: 43 },
     { kind: 'tower', name: 'East Lookout', x: 740, z: -725, y: 236, rise: 204, pad: 43 },
     { kind: 'river', name: 'Alder River', x: Math.round(riverX(630)), z: 630, y: 10, rise: 0 },
+    { kind: 'ruin', name: 'Ivy Towers', x: 674, y: 130, z: 605, rise: 341, pad: 169, climate: 'ivy' },
+    { kind: 'village', name: 'Mossbank', x: -815, y: 233, z: 525, rise: 42, pad: 114, climate: 'ivy' },
   ],
 ];
+
+// Each practice run approaches the opening from the south. No camera teleport
+// or special collision rules: it is the same route as in a normal sortie.
+export function flyThrough(map) {
+  const site = sites[map].find(s => s.kind === 'ruin' || s.kind === 'foundry');
+  return { name: site.name, start: [site.x, site.y + (site.kind === 'foundry' ? 53 : 159), site.z - 530] };
+}
 
 // A quarter-turn cut into the east bank joins the bridge to the lab apron.
 export function labRoad(x, z) {
@@ -78,6 +91,26 @@ export const labBlocks = [
   [54, 0, 18, 17, 15],
 ];
 
+// Local x, z, width, depth, base, top. The breach stays open along the Z axis.
+// Use the very same boxes for collision, sight lines and the visible shells.
+export const ruinBlocks = [
+  [-96, 0, 62, 84, -5, 325], [96, 0, 62, 84, -5, 297],
+  [0, 0, 130, 76, -5, 65], [0, 0, 130, 68, 226, 274],
+  [-49, 0, 32, 70, 65, 92], [53, 0, 24, 66, 65, 106],
+  [-54, 0, 22, 59, 189, 226], [50, 0, 30, 64, 205, 226],
+  [-110, 0, 34, 54, 325, 341], [85, 0, 37, 52, 297, 309],
+];
+export const factoryBlocks = [
+  [-83, 0, 48, 176, -4, 119], [83, 0, 48, 176, -4, 108],
+  [0, -78, 118, 16, 97, 111], [0, 78, 118, 16, 97, 111],
+  [0, 0, 118, 20, 104, 117],
+  [-131, 40, 22, 22, -4, 226], [131, -46, 22, 22, -4, 172],
+];
+export const cabins = [
+  [-62,-46,38,30,-4,26], [5,-54,38,30,-4,35], [64,-29,34,30,-4,26],
+  [-62,26,42,32,-4,39], [-1,53,36,29,-4,28], [62,40,32,30,-4,31],
+];
+
 // Simple volumes keep the server independent of the decorative triangle mesh.
 // The vault opening and spaces below the bridge decks are deliberately empty.
 function obstacles(site) {
@@ -93,7 +126,10 @@ function obstacles(site) {
     });
   }
   const { kind, rise, pier, span } = site;
-  if (kind === 'bridge') {
+  if (kind === 'ruin' || kind === 'foundry' || kind === 'village') {
+    const blocks = kind === 'ruin' ? ruinBlocks : kind === 'foundry' ? factoryBlocks : cabins;
+    for (const block of blocks) box(...block);
+  } else if (kind === 'bridge') {
     box(0, 0, span, 34, -10, 3);
     for (const rail of [-15, 15]) box(0, rail, span, 2, -17, 3);
     for (const side of [-1, 1]) {
@@ -133,16 +169,22 @@ function obstacles(site) {
   }
   return list;
 }
-const volumes = sites.map((group) => group.flatMap(obstacles));
+// Broad phase rejects entire sites before testing their individual walls.
+const volumes = sites.map(group => group.map(site => ({
+  ...site, reach: site.kind === 'bridge' ? site.span / 2 + 2 : 170, boxes: obstacles(site),
+})));
 
 // Without y this supplies the highest obstacle for AI, respawns and ring placement.
 export function structureTop(x, z, map, y, clearance = 0) {
   if (Math.abs(x) > 1150 || Math.abs(z) > 900 || y > 550 + clearance) return 0;
   let top = 0;
-  for (const box of volumes[map] ?? []) {
-    if (Math.abs(x - box.x) > box.dx + clearance || Math.abs(z - box.z) > box.dz + clearance) continue;
-    if (y !== undefined && (y < box.bottom - clearance || y > box.top + clearance)) continue;
-    top = Math.max(top, box.top);
+  for (const site of volumes[map] ?? []) {
+    if (Math.abs(x - site.x) > site.reach + clearance || Math.abs(z - site.z) > 170 + clearance) continue;
+    for (const box of site.boxes) {
+      if (Math.abs(x - box.x) > box.dx + clearance || Math.abs(z - box.z) > box.dz + clearance) continue;
+      if (y !== undefined && (y < box.bottom - clearance || y > box.top + clearance)) continue;
+      top = Math.max(top, box.top);
+    }
   }
   return top;
 }

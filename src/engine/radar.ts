@@ -1,6 +1,7 @@
 import { sites } from '../../shared/regions.js';
 import { POWERS } from './powers';
-import { cannonLead } from '../../shared/combat-rules.js';
+import { mountain } from '../../shared/terrain.js';
+import { ACQUIRE_ANGLE, TRACK_ANGLE, CANNON_LIFE, CANNON_SPEED, LOCK_RANGE, cannonLead } from '../../shared/combat-rules.js';
 import type { FlightState, MissionState, Vec3 } from './types';
 import type { CameraState } from './renderer';
 import {
@@ -63,7 +64,8 @@ export class Radar {
       const worldZ = z + (n / 2 - row - 0.5) * stride;
       for (let col = 0; col < n; col++) {
         const worldX = x + (col + 0.5 - n / 2) * stride;
-        const m = height(worldX, worldZ, map);
+        // A wide radar sweep should not allocate thousands of distant terrain chunks.
+        const m = range > 2000 ? mountain(worldX, worldZ, map) : height(worldX, worldZ, map);
         const level = Math.floor(m / 42) * 4;
         const scorch = scorchAt(worldX, worldZ, map);
         const dilate =
@@ -124,8 +126,9 @@ export class Radar {
   draw(flight: FlightState, mission: MissionState, map: number): void {
     const ctx = this.ctx;
     const approaching = mission.approachUntil && mission.time < mission.approachUntil;
-    const range = approaching ? 5100 : mission.phase === 'ambush' ? 3200 :
-      mission.arena ? mission.arena.radius + 250 : mission.phase === 'relay' ? 2400 : 880;
+    const range = approaching ? 7600 : mission.phase === 'ambush' ? 3200 :
+      mission.arena ? mission.arena.radius + 250 : mission.phase === 'relay' ? 2400 :
+      mission.enemies.length && mission.enemies.every(e => dist3(e.pos, flight.pos) > 1400) ? LOCK_RANGE : 880;
     const pixelsPerUnit = 78 / range;
     const screen = (pos: Vec3): [number, number, boolean] => {
       const x = (pos[0] - flight.pos[0]) * pixelsPerUnit;
@@ -284,6 +287,24 @@ export class Radar {
     }
     // Aircraft blips
     for (const plane of [...mission.allies, ...mission.enemies]) {
+      // Intermittent 45-degree sectors give scouts a bearing, never a distant GPS fix.
+      if (mission.duel && !plane.friendly && dist3(plane.pos, flight.pos) > LOCK_RANGE) {
+        const pulse = mission.time % 5;
+        if (pulse < 2) {
+          const sector = Math.PI / 4;
+          const angle = Math.atan2(flight.pos[2] - plane.pos[2], plane.pos[0] - flight.pos[0]);
+          const bearing = Math.round(angle / sector) * sector;
+          ctx.save();
+          ctx.strokeStyle = '#ffb061';
+          ctx.globalAlpha = .85 * (1 - pulse / 2);
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.arc(center, center, 80, bearing - sector / 2, bearing + sector / 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        continue;
+      }
       const [x, y] = screen(plane.pos);
       ctx.save();
       ctx.translate(x, y);
@@ -503,8 +524,15 @@ export function drawCombatHud(
     const r = Math.max(7, height * 0.016);
     const locked = mission.lockProgress >= 1 && mission.time >= (mission.approachUntil ?? 0);
     const lockColor = locked ? '#91ffaf' : '#ffd37a';
-    ctx.strokeStyle = mission.target ? lockColor : '#b3efdbb3';
-    ctx.lineWidth = 1.2;
+    const sightColor = mission.target ? lockColor : '#d3fff0';
+    const strokeSight = () => {
+      ctx.strokeStyle = '#06172fcc';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.strokeStyle = sightColor;
+      ctx.lineWidth = 1.35;
+      ctx.stroke();
+    };
     ctx.beginPath();
     ctx.moveTo(x - r, y);
     ctx.lineTo(x - r * 0.42, y);
@@ -514,7 +542,22 @@ export function drawCombatHud(
     ctx.lineTo(x, y - r * 0.42);
     ctx.moveTo(x, y + r * 0.42);
     ctx.lineTo(x, y + r);
-    ctx.stroke();
+    strokeSight();
+
+    if (mission.enemies.length || mission.target) {
+      // Four short arcs show how far the pilot can lead before losing the track.
+      const radius = Math.tan(locked ? TRACK_ANGLE : ACQUIRE_ANGLE) * height / (2 * camera.fov);
+      ctx.save();
+      ctx.globalAlpha = locked ? .88 : .7;
+      ctx.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const a = (i + .5) * Math.PI / 2;
+        ctx.moveTo(x + Math.cos(a - .21) * radius, y + Math.sin(a - .21) * radius);
+        ctx.arc(x, y, radius, a - .21, a + .21);
+      }
+      strokeSight();
+      ctx.restore();
+    }
 
     // Hit marker X
     if (mission.hitMarker > 0) {
@@ -566,7 +609,7 @@ export function drawCombatHud(
       }
 
       // Dynamic gun lead pip for moving aircraft
-      if (locked && isAircraft(t)) {
+      if (locked && isAircraft(t) && range <= CANNON_LIFE * CANNON_SPEED) {
         const leadPos = cannonLead(add(flight.pos, scale(forward(flight.yaw, flight.pitch), 15)), t);
         const pip = project(leadPos, camera, width, height);
         if (pip) {
@@ -590,6 +633,23 @@ export function drawCombatHud(
 
   // Off-screen directional arrows for hostiles and incoming missiles
   for (const enemy of mission.enemies) {
+    const distance = dist3(flight.pos, enemy.pos);
+    if (mission.duel && distance > LOCK_RANGE) continue;
+    if (enemy !== mission.target && distance > 850 && distance <= LOCK_RANGE) {
+      const point = project(enemy.pos, camera, width, height);
+      if (point) {
+        const [x,y] = point;
+        ctx.save();
+        ctx.strokeStyle = '#ff9a78';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x-5,y-8);
+        ctx.lineTo(x,y-4);
+        ctx.lineTo(x+5,y-8);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
     drawEdgeArrow(
       ctx,
       enemy.pos,

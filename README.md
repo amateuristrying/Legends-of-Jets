@@ -18,7 +18,9 @@ Each visit starts with the **Spectre SU-27** in the white and blue **Polar** liv
 - Turn **Superpowers** on for Campaign, Team Battle, Time Trials, Survival or Free Flight. The hangar remembers both settings.
 - Crew hosts can choose powers and bot difficulty when creating a match. Everyone plays by the host’s rules. Hoops are spread at least 480 m apart and recharge independently for each pilot. Powered Time Trials have separate records and splits.
 - **Survival** is selected on launch. The other cards are **Free Flight**, **Story**, **Time Trials** and **Team Battle**. Select **Story** and press **Play** for the campaign. Open **Help** for controls, settings and Crew invitations. The hangar cycles between day and night independently of your flight weather.
-- In Survival, Team Battle, Crew and open combat story missions, both sides start in opposite corners. Fly into position during the ten-second approach. Guided missiles can lock within 3 km. Rockets fly straight for up to 3.6 km, so lead a moving target.
+- Survival and team formations start about 7.2 km apart. The opening ten seconds give both sides time to maneuver before weapons activate. The Crew arena has a 4.2 km radius. In solo and Crew duels, pilots start in randomized sectors. An amber radar sweep hints at a distant opponent’s bearing every five seconds.
+- Choose a map and select **Fly through** to approach Cinder Works, Hollow Heights or Ivy Towers in Free Flight. The same passages are open in combat.
+- Each visit generates a callsign shown under Pilot Log. Online Crew reserves unique callsigns for active guests. Keep using the separate six-digit code for invites.
 - In Story mission 1, watch the incoming contacts on radar. On your first encounter, the game pauses for one second, then slows down. Turn left or right and release a flare when the missile is within 640 m.
 - On touch screens, the Fire button fills red as the cannon heats up. Solid red means the gun must cool down. A red tint on either ordnance button means that weapon is empty.
 - For a first flight, try **Time Trials → Skyline Sprint**. Fly through ten gold gates above Ember Canyon. White gates show upcoming turns. Each split compares against the corresponding checkpoint in your fastest completed run.
@@ -113,14 +115,14 @@ All bindings are customizable in **Settings**, with full support for **Mouse-Aim
 | Roll | `E` | Manual roll input |
 | Afterburner | `Shift` | Speed boost (`~3x` fuel burn) |
 | Airbrake | `B` | Decelerate for tight canyon/tunnel passes |
-| Fire Cannon | `G` | Unlimited rounds, 20 damage per hit. A confirmed lock enables aim assist. |
+| Fire Cannon | `G` | Unlimited rounds, 12 damage per hit. Aim at the lead circle within 1.27 km. |
 | Launch Missile | `M` | Two at launch, three after rearming. Each hit deals 80 damage. Wait for the green lock indicator. |
 | Fire Rocket | `X` | Unguided pod salvo (`18m` crater & wall carving) |
 | Deploy Flare | `F` | One charge drops three staggered decoy pods to divert incoming missiles. |
 | Toggle Radar | `R` | Show/hide tactical minimap (click relays to inspect) |
 | Camera View | `Space` | Cycle chase / cockpit view (or **Retry Sortie** on failed debrief) |
 
-A green box tracks your locked target until it leaves view or terrain breaks line of sight. Fly through a green rearm ring to reload missiles and flares. The ring can refill you again after 15 seconds. Standard AI opponents have 100, 125, or 150 HP on Easy, Medium, and Difficult. Campaign bosses have their own hull ratings.
+Keep the target within 4° of your nose for 1.15 seconds at up to 4.2 km. Follow the green box within 8° to maintain lock. Terrain and structures break line of sight. Guns correct by at most 1.8°. Rockets fly straight up to 4.5 km. Fly through a green rearm ring to reload missiles and flares. The ring can refill you again after 15 seconds. Standard AI opponents have 100, 125, or 150 HP on Easy, Medium, and Difficult. Campaign bosses have their own hull ratings.
 
 ---
 

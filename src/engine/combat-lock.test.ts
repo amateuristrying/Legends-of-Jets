@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BOOST_EVADE_RADIUS, LOCK_SECONDS, ROCKET_DAMAGE, stepFlarePattern } from '../../shared/combat-rules.js';
+import { BOOST_EVADE_RADIUS, cannonHeading, followLock, LOCK_SECONDS, ROCKET_DAMAGE, stepFlarePattern } from '../../shared/combat-rules.js';
+import { flyThrough } from '../../shared/regions.js';
 import { createAircraft, createWeapons, updatePlayerWeapons, updateShots, updateTargetLock } from './combat';
 import { newFlight } from './flight';
 import { createMission, stepMission } from './modes';
@@ -13,7 +14,7 @@ const view = { aspect: 16 / 9, cockpit: true };
 const dt = 1 / 120;
 
 describe('Combat targeting and support', () => {
-  it('charges on the reticle, keeps the same visible target, and loses it at the edge', () => {
+  it('charges on the reticle, keeps a close track, and loses it even while still on screen', () => {
     const flight = newFlight(0, [0, 750, 0]);
     const mission = createMission('endless', flight);
     const lead = createAircraft('lead', 'Lead', 0, [0, 750, 420], false, 0);
@@ -26,10 +27,10 @@ describe('Combat targeting and support', () => {
     expect(updatePlayerWeapons(mission, flight, { ...idle, missile: true }, 0, dt).firedMissile).toBe(false);
     expect(mission.arms.missiles).toBe(2);
     updatePlayerWeapons(mission, flight, { ...idle, fire: true }, 0, dt);
-    expect(mission.shots[0]).toMatchObject({ kind: 'tracer', assisted: false, damage: 20 });
+    expect(mission.shots[0]).toMatchObject({ kind: 'tracer', assisted: false, damage: 12 });
 
     updateTargetLock(mission, flight, 0, LOCK_SECONDS / 2, view);
-    lead.pos = [300, 750, 420];
+    lead.pos = [44, 750, 420];
     other.pos = [0, 750, 420];
     updateTargetLock(mission, flight, 0, dt, view);
     expect(mission.target).toBe(lead);
@@ -38,10 +39,43 @@ describe('Combat targeting and support', () => {
     expect(mission.arms).toMatchObject({ missiles: 1, rockets: 6 });
     expect(mission.shots.at(-1)).toMatchObject({ kind: 'missile', target: lead, damage: 80 });
 
-    lead.pos = [650, 750, 250];
+    lead.pos = [65, 750, 420];
     updateTargetLock(mission, flight, 0, dt, view);
     expect(mission.target).toBe(other);
     expect(mission.lockProgress).toBeLessThan(1);
+  });
+
+  it('can track through a tower breach and immediately loses sight behind its wall', () => {
+    const [x, y, z] = flyThrough(2).start;
+    const flight = newFlight(0, [x, y, z + 400]);
+    const mission = createMission('endless', flight, { map: 2 });
+    const enemy = createAircraft('lead', 'Lead', 0, [x, y, z + 660], false, 0);
+    mission.enemies = [enemy];
+    updateTargetLock(mission, flight, 2, LOCK_SECONDS, view);
+    expect(mission.lockProgress).toBe(1);
+    flight.pos[0] += 95;
+    enemy.pos[0] += 95;
+    updateTargetLock(mission, flight, 2, dt, view);
+    expect(mission.target).toBeNull();
+    expect(mission.lockProgress).toBe(0);
+  });
+
+  it('only nudges deliberate tracking and never bends shots to a wide lead', () => {
+    const f = newFlight(0, [0, 750, 0]);
+    const near: Vec3 = [10, 750, 500];
+    const wide: Vec3 = [50, 750, 500];
+    const nose: Vec3 = [0, 0, 1];
+    const right = { ...idle, turn: .25 };
+    expect(followLock(idle, f, { pos: near }, 1)).toBe(idle);
+    expect(followLock(right, f, { pos: near }, .98)).toBe(right);
+    expect(followLock(right, f, { pos: wide }, 1)).toBe(right);
+    expect(followLock(right, f, { pos: near }, 1).turn).toBeGreaterThan(.25);
+    const full = followLock({ ...idle, turn: 1 }, f, { pos: near }, 1);
+    expect(full.turn).toBeGreaterThan(.8);
+    expect(full.turn).toBeLessThan(1);
+    expect(followLock({ ...idle, turn: -.4 }, f, { pos: near }, 1).turn).toBe(-.4);
+    expect(cannonHeading(nose, f.pos, { pos: near })[0]).toBeGreaterThan(0);
+    expect(cannonHeading(nose, f.pos, { pos: wide })).toBe(nose);
   });
 
   it('uses 100, 125, 150 and 175 HP for bot tiers and requires multiple actual hits', () => {

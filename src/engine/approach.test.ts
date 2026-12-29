@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { battleSpawn, MISSILE_DAMAGE } from '../../shared/combat-rules.js';
+import { battleSpawn, LOCK_SECONDS, MISSILE_DAMAGE } from '../../shared/combat-rules.js';
 import { getCampaignLevel } from './campaign';
 import { createAircraft, updatePlayerWeapons, updateShots, updateTargetLock } from './combat';
 import { newFlight, SIM_STEP, stepFlight } from './flight';
@@ -21,6 +21,21 @@ const idle: ControlInput = {
 };
 
 describe('Opposing formations', () => {
+  it.each([0, 1, 2] as const)('separates solo duelists on map %i and points them inland', map => {
+    const flight = newFlight(2);
+    const mission = createMission('skirmish', flight, {
+      map, skirmish: { map, atmosphere: 'day', difficulty: 'ace', preset: '1v1' },
+    });
+    expect(mission.duel).toBe(true);
+    expect(mission.enemies).toHaveLength(1);
+    expect(dist3(flight.pos, mission.enemies[0].pos)).toBeGreaterThan(6200);
+    for (const plane of [flight, mission.enemies[0]]) {
+      const [x, , z] = plane.pos;
+      expect(x * Math.sin(plane.yaw) + z * Math.cos(plane.yaw)).toBeLessThan(-3400);
+    }
+  });
+
+
   it.each([
     ['survival', 0],
     ['survival', 1],
@@ -29,7 +44,7 @@ describe('Opposing formations', () => {
     ['powers', 2],
     ['story', 0],
   ] as const)('keeps weapons safe for ten seconds in %s on map %i', (mode, map) => {
-    const { pos, yaw } = battleSpawn(map, 0);
+    const { pos, yaw } = battleSpawn(map, 0, 0, mode === 'story');
     const flight = Object.assign(newFlight(0, pos), { yaw });
     const mission = createMission(mode, flight, {
       map,
@@ -48,7 +63,8 @@ describe('Opposing formations', () => {
     }
     expect(mission.shots).toHaveLength(0);
     expect(mission.arms).toMatchObject({ missiles: 2, rockets: 6, heat: 0 });
-    expect(dist3(flight.pos, target.pos)).toBeLessThan(3100);
+    if (mode === 'story') expect(dist3(flight.pos, target.pos)).toBeLessThan(3100);
+    else expect(dist3(flight.pos, target.pos)).toBeGreaterThan(4600);
     expect(flight.hull).toBe(flight.maxHull);
     expect(stepMission(mission, flight, trigger, map, SIM_STEP)).toMatchObject({
       firedGun: true,
@@ -59,23 +75,23 @@ describe('Opposing formations', () => {
   it('locks at long range and tracks lateral movement while rockets fly straight', () => {
     const flight = newFlight(0, [0, 740, 0]);
     const m = createMission('endless', flight);
-    const bandit = createAircraft('test', 'Test', 0, [0, 740, 3100], false, 0);
+    const bandit = createAircraft('test', 'Test', 0, [0, 740, 4250], false, 0);
     m.enemies.push(bandit);
     const view = { aspect: 16 / 9, cockpit: false };
     updateTargetLock(m, flight, 0, 0.5, view);
     expect(m.target).toBeNull();
-    bandit.pos[2] = 2700;
-    updateTargetLock(m, flight, 0, 0.5, view);
+    bandit.pos[2] = 4100;
+    updateTargetLock(m, flight, 0, LOCK_SECONDS, view);
     expect(m.lockProgress).toBe(1);
     const volley = updatePlayerWeapons(m, flight, { ...idle, rocket: true, missile: true }, 0, SIM_STEP);
     expect(volley.firedMissile && volley.firedRocket).toBe(true);
     const [missile, rocket] = m.shots;
-    for (let i = 0; i < 7 / SIM_STEP; i++) {
+    for (let i = 0; i < 11 / SIM_STEP; i++) {
       bandit.pos[0] += 40 * SIM_STEP;
       updateShots(m, flight, 0, SIM_STEP);
     }
     expect(rocket.velocity[0]).toBe(0);
-    expect(rocket.pos[2]).toBeGreaterThan(3000);
+    expect(rocket.pos[2]).toBeGreaterThan(4300);
     expect(missile.pos[0]).toBeGreaterThan(200);
     expect(bandit.hp).toBe(bandit.maxHp - MISSILE_DAMAGE);
   });

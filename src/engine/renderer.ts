@@ -1169,7 +1169,7 @@ export class Renderer {
       gl.enableVertexAttribArray(1);
       gl.vertexAttribPointer(1,4,gl.UNSIGNED_BYTE,true,16,12);
       const center:Vec3=[site.x,site.y+site.rise*.3,site.z];
-      const radius=site.kind==='bridge'?site.span/2+90:225;
+      const radius=site.kind==='bridge'?site.span/2+90:site.kind==='ruin'?285:225;
       batches.push({vao,count:vertices.length/4,center,radius});
     }
     gl.bindVertexArray(null);

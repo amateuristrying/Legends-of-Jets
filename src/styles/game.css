@@ -1140,6 +1140,21 @@ kbd {
   position:relative;
   color:#d9e6f3;
 }
+.deck-header .pilot-tag {
+  position:absolute;
+  white-space:nowrap;
+  width:max-content;
+  pointer-events:none;
+  top:calc(50% + .95em);
+  left:50%;
+  transform:translateX(-50%);
+  font:600 clamp(9px,.68vw,13px)/1.2 Archivo,sans-serif;
+  letter-spacing:.1em;
+  color:#96d9ff;
+}
+@media(max-height:560px),(max-width:719px) {
+  .deck-header .pilot-tag {font-size:8px;top:calc(50% + 6px);}
+}
 .deck-header nav span { color:var(--orange); }
 .deck-header nav span:after {
   content:""; position:absolute; inset:auto 0 -1px;

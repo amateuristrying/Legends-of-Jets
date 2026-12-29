@@ -79,6 +79,7 @@ const modes = [
 export const modeNames = modes.map(({ label }) => label);
 
 interface Props {
+  callsign: string;
   aircraft: PlaneSpec;
   livery: number;
   paint: (index: number) => void;
@@ -103,6 +104,7 @@ interface Props {
 }
 
 export function Hangar({
+  callsign,
   aircraft,
   livery,
   paint,
@@ -145,9 +147,10 @@ export function Hangar({
             <Icon name="fleet" />
             Aircraft
           </button>
-          <button onClick={() => open('pilotlog')}>
+          <button aria-label="Pilot Log" onClick={() => open('pilotlog')}>
             <Icon name="log" />
             Pilot Log
+            <small className="pilot-tag">{callsign}</small>
           </button>
           <button onClick={() => open('crew')}>
             <Icon name="crew" />

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BOT_HULL, CREW_ROCKET_DAMAGE, rearmThroughRing } from '../shared/combat-rules.js';
-import { battleSpawn } from '../shared/combat-rules.js';
+import { duelSpawn, LOCK_SECONDS } from '../shared/combat-rules.js';
 import { ARENA_CENTER, ARENA_RADIUS, createMatch, normalizeInput, setMatchInput, snapshot, STEP, tickMatch, validateRules } from '../server/match.js';
 
 test('Crew acknowledges controls only after a tick and rejects stale packets after reconnect', () => {
@@ -62,6 +62,7 @@ test('duel and bot lobbies enforce supported options and form the right teams', 
 test('boundary explodes at ten seconds, gives no free points, and respawns inside', () => {
   const match = init();
   const pilot = match.pilots[0];
+  pilot.flight.yaw = Math.PI / 2;
   pilot.flight.pos = [ARENA_RADIUS + 40, 730, ARENA_CENTER[2]];
   for (let step = 1; step < 400; step++) tickMatch(match, step * 25);
   assert.ok(pilot.outside > 9);
@@ -83,6 +84,7 @@ test('re-entry clears the outside timer and untrusted input is limited to contro
     { turn: -1, pitch: 0, boost: false, brake: false, fire: false, missile: false, rocket: true, flare: false, roll: true });
   const match = init();
   const pilot = match.pilots[0];
+  pilot.flight.yaw = Math.PI / 2;
   pilot.flight.pos = [ARENA_RADIUS + 200, 730, ARENA_CENTER[2]];
   for (let step = 1; step <= 200; step++) tickMatch(match, step * 25);
   assert.ok(pilot.outside >= 4.99);
@@ -143,14 +145,15 @@ test('Ace bots engage a live opponent with missiles and suppress friendly fire',
   tickMatch(match, 25);
   assert.equal(bot.flight.maxHull, 150);
   assert.equal(match.shots.some(shot => shot.kind === 'missile' && shot.owner.id === bot.id), false);
-  for (let step = 2; step <= 18; step++) tickMatch(match, step * 25);
+  const frames = Math.ceil(LOCK_SECONDS / STEP);
+  for (let step = 2; step <= frames; step++) tickMatch(match, step * 25);
   assert.ok(match.shots.some(shot => shot.kind === 'missile' && shot.owner.id === bot.id));
   const friend = match.pilots[1];
   friend.flight.pos = [1, 720, -430]; friend.flight.yaw = 0;
   const damageBefore = friend.flight.hull;
   const own = match.pilots[0]; own.flight.pos = [0, 720, -500];
-  setMatchInput(match, own.id, { fire: true }, 475);
-  for (let i = 19; i < 27; i++) tickMatch(match, i * 25);
+  setMatchInput(match, own.id, { fire: true }, (frames + 1) * 25);
+  for (let i = frames + 1; i < frames + 9; i++) tickMatch(match, i * 25);
   assert.equal(friend.flight.hull, damageBefore);
 });
 
@@ -202,15 +205,16 @@ test('Crew match supports rockets, 5 airframes, and central [0, 0] volcano refue
   }
 });
 
-test('2-seat duel spawns are symmetric, match.time advances on finish, and rearmThroughRing rejects tangent start', () => {
+test('2-seat duel spawns are separated, match.time advances on finish, and rearmThroughRing rejects tangent start', () => {
   const duel = init();
   const [a, b] = duel.pilots;
-  const center0 = battleSpawn(0, a.team, 0).pos;
-  const center1 = battleSpawn(0, b.team, 0).pos;
-  const distA = Math.hypot(a.flight.pos[0] - center0[0], a.flight.pos[2] - center0[2]);
-  const distB = Math.hypot(b.flight.pos[0] - center1[0], b.flight.pos[2] - center1[2]);
-  assert.ok(Math.abs(distA - 56) < 1e-6);
-  assert.ok(Math.abs(distB - 56) < 1e-6);
+  assert.ok(Math.hypot(...a.flight.pos.map((v, i) => v - b.flight.pos[i])) > 6100);
+  for (const p of duel.pilots) {
+    const [x, y, z] = p.flight.pos;
+    assert.ok(Math.hypot(x, z) < ARENA_RADIUS - 300 && y > 650);
+    assert.ok(x * Math.sin(p.flight.yaw) + z * Math.cos(p.flight.yaw) < 0);
+  }
+  assert.notDeepEqual(duelSpawn(undefined, () => 0), duelSpawn(undefined, () => .5));
 
   // Closest opponent ignores spawn-shielded pilots
   const botMatch = init({ mode: 'bots', difficulty: 'ace' });
@@ -362,11 +366,35 @@ test('Crew starts across the map with a shared ten-second approach', () => {
     setMatchInput(match, 'blue', { rocket: true, fire: true }, step * 25);
     tickMatch(match, step * 25);
   }
-  assert.ok(distance() < 3000);
+  assert.ok(distance() > 3800 && distance() < 6200);
   assert.equal(match.shots.length, 0);
   assert.equal(blue.armory.arms.rockets, 6);
   setMatchInput(match, 'blue', { rocket: true }, 10000);
   tickMatch(match, 10000);
   assert.equal(blue.armory.arms.rockets, 5);
   assert.equal(red.spawnShield, 0);
+});
+
+test('Crew applies the same tracking cone, charge time and narrow gun correction', () => {
+  const match = init();
+  const [own, rival] = match.pilots;
+  for (const [i,p] of match.pilots.entries()) {
+    p.spawnShield = 0;
+    p.flight.pos = [0,750,i*600];
+    p.flight.yaw = 0;
+  }
+  for (let frame = 1; frame <= 46; frame++) {
+    tickMatch(match, frame*25);
+    if (frame === 16) assert.ok(own.armory.lockProgress < .4);
+  }
+  assert.equal(own.armory.lockProgress, 1);
+  rival.flight.pos[0] = 64;
+  setMatchInput(match, 'blue', { fire: true }, 1175);
+  tickMatch(match, 1175);
+  assert.equal(own.armory.target, rival.flight);
+  assert.equal(match.shots[0].assisted, false);
+  rival.flight.pos[0] = 100;
+  tickMatch(match, 1200);
+  assert.equal(own.armory.target, null);
+  assert.equal(own.armory.lockProgress, 0);
 });

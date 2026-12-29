@@ -1,3 +1,4 @@
+import { cannonLead, followLock } from '../shared/combat-rules.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { centralRefuelPosition, clamp, GLACIER_VAULT, planes, solidAt, sub, VOLCANO } from '../server/sim/world.js';
@@ -97,7 +98,7 @@ test('flares divert a threat and a boosted hard turn can break a close lock', ()
 
 function fight(flight, mission) {
   const targets = mission.enemies.map(enemy => {
-    const pos = sub(enemy.pos, flight.pos);
+    const pos = sub(cannonLead(flight.pos, enemy), flight.pos);
     const relative = Math.atan2(pos[0], pos[2]) - flight.yaw;
     const turn = Math.atan2(Math.sin(relative), Math.cos(relative));
     return { pos, turn, score: Math.hypot(...pos) * (1 + Math.abs(turn) * 1.5) };
@@ -106,9 +107,10 @@ function fight(flight, mission) {
   const { pos, turn } = targets[0];
   return {
     ...idle,
-    turn: clamp(turn * 2.2, -1, 1),
+    turn: clamp(turn * 7 + flight.bank * 1.4, -1, 1),
     pitch: clamp(Math.atan2(pos[1], Math.hypot(pos[0], pos[2])) * 1.18, -0.65, 0.65),
-    fire: Boolean(mission.target) && mission.arms.heat < 0.85,
+    rocket: Math.abs(turn) < .048,
+    fire: Math.abs(turn) < .12 && mission.arms.heat < 0.85,
     missile: Boolean(mission.target) && Math.abs(turn) < 0.28 && mission.arms.missiles > 0,
     flare: missileWarning(mission, flight),
   };
@@ -123,7 +125,11 @@ test('Dead Air progresses from a five-contact ambush through combat, jamming and
   const phases = new Set([mission.phase]);
   for (let frame = 0; frame < 120 * 85 && mission.phase !== 'relay'; frame++) {
     const command = mission.phase === 'combat' ? fight(flight, mission) : idle;
-    stepFlight(flight, command, 0, SIM_STEP);
+    // Extend for two seconds between passes instead of circling at point-blank range.
+    if (mission.phase === 'combat' && frame / 120 % 8 > 6) {
+      Object.assign(command, { turn: 0, pitch: 0, boost: true, fire: false, missile: false });
+    }
+    stepFlight(flight, followLock(command, flight, mission.target, mission.lockProgress), 0, SIM_STEP);
     tick(mission, flight, command);
     phases.add(mission.phase);
   }

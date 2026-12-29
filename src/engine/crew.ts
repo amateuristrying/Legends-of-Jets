@@ -1,3 +1,4 @@
+import { callsign, randomCallsign } from '../../shared/callsigns.js';
 import type { BotDifficulty, ControlInput, FlightState, Vec3, WeaponsState } from './types';
 import type { LockView } from '../../shared/combat-rules.js';
 
@@ -101,6 +102,9 @@ async function request<T = Record<string, unknown>>(
 }
 
 export class CrewClient {
+  private readonly tag = randomCallsign();
+  name = callsign(this.tag);
+  onName?: (name: string) => void;
   socket: WebSocket | null = null;
   room: string | null = null;
   id: string | null = null;
@@ -133,10 +137,14 @@ export class CrewClient {
     if (this.token) return this.token;
     if (this.opening) return this.opening;
     const generation = this.pageGeneration;
-    const pending = request<{ token: string }>('session', {}).then(({ token }) => {
+    const pending = request<{ token: string; me: CrewProfile['me'] }>('session', { callsign: this.tag }).then(({ token, me }) => {
       if (generation !== this.pageGeneration) {
         void request('session/end', {}, token, true).catch(() => {});
         throw new Error('The game tab was closed.');
+      }
+      if (me.name !== this.name && !me.name.startsWith('Pilot ')) {
+        this.name = me.name;
+        this.onName?.(this.name);
       }
       this.token = token;
       return token;

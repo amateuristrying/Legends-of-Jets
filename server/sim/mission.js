@@ -1,5 +1,5 @@
 import { formAmbush, stepAmbush } from '../../shared/dead-air.js';
-import { BOOST_EVADE_RADIUS, CANNON_DAMAGE, CANNON_SPEED, CREW_RESCUE_SECONDS, MISSILE_DAMAGE, MISSILE_SPEED, MISSILE_LIFE, ROCKET_DAMAGE, ROCKET_SPEED, ROCKET_LIFE, weaponState, cannonLead, hitSegment, stepFlarePattern, trackLock } from '../../shared/combat-rules.js';
+import { BOOST_EVADE_RADIUS, CANNON_DAMAGE, CANNON_SPEED, CREW_RESCUE_SECONDS, MISSILE_DAMAGE, MISSILE_SPEED, MISSILE_LIFE, ROCKET_DAMAGE, ROCKET_SPEED, ROCKET_LIFE, weaponState, CANNON_LIFE, cannonHeading, hitSegment, stepFlarePattern, trackLock } from '../../shared/combat-rules.js';
 import {
   add,
   CENTRAL_REFUEL_RADIUS,
@@ -156,17 +156,9 @@ export function updateWeapons(mission, flight, command, map, dt) {
       arms.overheated = true;
       tell(mission, 'GUN OVERHEATED • Cooling');
     }
-    let heading = nose;
-    let assisted = false;
-    if (target) {
-      const aim = cannonLead(muzzle, target);
-      const direction = norm(sub(aim, muzzle));
-      if (dot(heading, direction) > 0.65) {
-        assisted = true;
-        heading = direction;
-      }
-    }
-    mission.shots.push({ kind: 'tracer', pos: muzzle, velocity: scale(heading, CANNON_SPEED), life: 0.9, size: 2.8, damage: CANNON_DAMAGE, assisted });
+    const heading = cannonHeading(nose, muzzle, target);
+    const assisted = heading !== nose;
+    mission.shots.push({ kind: 'tracer', pos: muzzle, velocity: scale(heading, CANNON_SPEED), life: CANNON_LIFE, size: 2.8, damage: CANNON_DAMAGE, assisted });
   }
 
   if (command.missile && arms.missileDelay === 0) {
@@ -174,7 +166,7 @@ export function updateWeapons(mission, flight, command, map, dt) {
     else if (!target) tell(mission, 'MISSILE • Hold target in the reticle until locked');
     else {
       arms.missiles--;
-      arms.missileDelay = 0.45;
+      arms.missileDelay = 2.4;
       mission.shots.push({ kind: 'missile', pos: muzzle, velocity: scale(norm(sub(target.pos, muzzle)), MISSILE_SPEED), life: MISSILE_LIFE, size: 5.2, target, damage: MISSILE_DAMAGE });
     }
   }
@@ -271,7 +263,7 @@ function updateShots(mission, flight, map, dt) {
     }
     if (mission.phase === 'ambush') continue;
     for (const enemy of mission.enemies) {
-      const hitRadius = shot.kind === 'missile' ? 18 : shot.kind === 'rocket' ? 17 : shot.assisted === false ? 4.5 : 11;
+      const hitRadius = shot.kind === 'missile' ? 18 : shot.kind === 'rocket' ? 17 : shot.assisted === undefined ? 11 : 4.5;
       if (enemy.hp <= 0 || !hitSegment(enemy.pos, previous, shot.pos, hitRadius)) continue;
       enemy.hp = Math.max(0, enemy.hp - shot.damage);
       shot.life = 0;
