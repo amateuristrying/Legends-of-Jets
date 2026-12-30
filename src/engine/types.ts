@@ -32,7 +32,6 @@ export interface PlaneSpec {
   rockets: number;
   flares: number;
   gunRate: number;
-  gunHeatPerShot: number;
   stealthFactor: number; // < 1 reduces enemy lock range
   enginePitch: number;
   color: Vec3;
@@ -85,6 +84,7 @@ export interface WeaponsState {
   heat: number;
   overheated: boolean;
   gunDelay: number;
+  gunShots: number;
   missileDelay: number;
   rocketDelay: number;
   missiles: number;

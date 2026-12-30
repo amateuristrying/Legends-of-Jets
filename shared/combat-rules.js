@@ -7,6 +7,7 @@ export function weaponState(spec, loadout) {
     heat: 0,
     overheated: false,
     gunDelay: 0,
+    gunShots: 0,
     missileDelay: 0,
     rocketDelay: 0,
     missiles: Math.min(ammo.missiles, spec.missiles),
@@ -23,6 +24,34 @@ export function weaponState(spec, loadout) {
 export const BOT_HULL = { standard: 100, veteran: 125, ace: 150, legend: 175 };
 export const DIFFICULTY_LABELS = { standard: 'Easy', veteran: 'Medium', ace: 'Hard', legend: 'Legend' };
 export const CREW_RESCUE_SECONDS = 1.45;
+export const GUN_BURN_SECONDS = 10;
+export const GUN_COOL_SECONDS = 2.5;
+
+// Thermal load follows trigger time. Shot cadence is specific to each jet,
+// so counting rounds would give faster guns shorter bursts.
+export function stepCannon(arms, held, interval, dt) {
+  arms.gunDelay = Math.max(0, arms.gunDelay - dt);
+  if (arms.overheated) {
+    arms.heat = Math.max(0, arms.heat - dt / GUN_COOL_SECONDS);
+    if (arms.heat > 1e-9) return false;
+    arms.heat = 0;
+    arms.overheated = false;
+  } else if (held) {
+    arms.heat += dt / GUN_BURN_SECONDS;
+    if (arms.heat >= 1 - 1e-9) {
+      arms.heat = 1;
+      arms.overheated = true;
+      return false;
+    }
+  } else {
+    arms.heat = Math.max(0, arms.heat - dt * .34);
+  }
+  if (!held || arms.gunDelay > 1e-9) return false;
+  arms.gunDelay = interval;
+  arms.gunShots++;
+  return true;
+}
+
 export const CANNON_DAMAGE = 12;
 export const CANNON_SPEED = 1020;
 export const MISSILE_DAMAGE = 80;
@@ -49,10 +78,14 @@ export function battleSpawn(map, team, lane = 0, campaign = false) {
 }
 
 export const ARENA_RADIUS = 4200;
-export const LOCK_SECONDS = 1.15;
-export const ACQUIRE_ANGLE = 4 * Math.PI / 180;
-export const TRACK_ANGLE = 8 * Math.PI / 180;
+export const LOCK_SECONDS = .65;
+export const ACQUIRE_ANGLE = 7.5 * Math.PI / 180;
+export const TRACK_ANGLE = 12 * Math.PI / 180;
 export const CANNON_LIFE = 1.25;
+export const SIGHT_DISTANCE = 750;
+const assistAngle = 4 * Math.PI / 180;
+const assist = Math.cos(assistAngle);
+const grace = Math.cos(10 * Math.PI / 180);
 const acquisition = Math.cos(ACQUIRE_ANGLE);
 const retention = Math.cos(TRACK_ANGLE);
 const correction = Math.cos(1.8 * Math.PI / 180);
@@ -97,31 +130,44 @@ export function chaseFraming(flight, aspect) {
   return { distance, rise: distance * .345, lift: distance * .181, fov: .56 + flight.boost * .085 };
 }
 
-// Measure the angle at the gun sight, independent of phone aspect and camera zoom.
+// Compare the enemy with the same projected sight as the HUD. In chase view
+// a close plane directly under the crosshair can be well above the nose.
 export function trackLock(current, targets, flight, dt, view, visible) {
+  if (!targets.length) return { target: null, progress: 0 };
   const nose = heading(flight.yaw, flight.pitch);
-  let target = null, best = -Infinity;
+  const { distance, rise } = chaseFraming(flight, view.aspect);
+  const eye = nose.map(v => v * (view.cockpit ? 4 : -distance));
+  eye[1] += view.cockpit ? 3 : rise;
+  const sight = nose.map((v, i) => SIGHT_DISTANCE * v - eye[i]);
+  const sightLength = Math.hypot(...sight);
+  let target = null, best = -Infinity, drifting = false;
   for (const candidate of targets) {
     const delta = subtract(candidate.pos, flight.pos);
     const range = Math.hypot(...delta);
-    if (range < 10 || range > LOCK_RANGE) continue;
-    const alignment = dot(delta, nose) / range;
-    const tracking = candidate === current.target && current.progress >= 1;
-    if (alignment < (tracking ? retention : acquisition)) continue;
-    if (tracking) {
-      if (visible(candidate)) return current;
+    // Don't allow camera parallax at point blank range to lock sideways.
+    if (range < 10 || range > LOCK_RANGE || dot(delta, nose) < .92 * range) continue;
+    const ray = subtract(delta, eye);
+    const alignment = dot(ray, sight) / (Math.hypot(...ray) * sightLength);
+    const previous = candidate === current.target;
+    if (previous && current.progress >= 1) {
+      if (alignment >= retention && visible(candidate)) return current;
       continue;
     }
-    // Favor a track already charging over small movements between close wingmen.
-    const score = alignment + (candidate === current.target ? .0008 : 0) - range / LOCK_RANGE * .00025;
+    // A slight overshoot bleeds off charge. Only time in the sight builds it.
+    const outside = alignment < acquisition;
+    if (outside && (!previous || alignment < grace)) continue;
+    const score = alignment + (previous ? .002 : 0) - range / LOCK_RANGE * .00025;
     if (score > best && visible(candidate)) {
       best = score;
       target = candidate;
+      drifting = outside;
     }
   }
   if (!target) return { target: null, progress: 0 };
   const elapsed = target === current.target ? current.progress : 0;
-  return { target, progress: Math.min(1, elapsed + dt / LOCK_SECONDS + 1e-12) };
+  const progress = elapsed + dt * (drifting ? -2 : 1 / LOCK_SECONDS);
+  if (progress <= 0) return { target: null, progress: 0 };
+  return { target, progress: progress >= 1 - 1e-9 ? 1 : progress };
 }
 
 // Only reinforce deliberate steering toward the target. Neutral or opposing
@@ -131,13 +177,13 @@ export function followLock(input, flight, target, progress) {
       (!input.turn && !input.pitch)) return input;
   const delta = subtract(target.pos, flight.pos);
   const range = Math.hypot(...delta);
-  if (range < 10 || range > LOCK_RANGE || dot(delta, heading(flight.yaw, flight.pitch)) < acquisition * range) return input;
+  if (range < 10 || range > LOCK_RANGE || dot(delta, heading(flight.yaw, flight.pitch)) < assist * range) return input;
   const yaw = (delta[0] * Math.cos(flight.yaw) - delta[2] * Math.sin(flight.yaw)) / range;
   const pitch = Math.atan2(delta[1], Math.hypot(delta[0], delta[2])) - flight.pitch;
   const nudge = (axis, error) => {
     if (axis * error <= 0) return axis;
     // Soften full keyboard inputs near the center to prevent overshoot.
-    const limit = .82 + .18 * Math.min(1, Math.abs(error) / ACQUIRE_ANGLE);
+    const limit = .82 + .18 * Math.min(1, Math.abs(error) / assistAngle);
     const assisted = axis + error * Math.min(.9, Math.abs(axis) * 3);
     return Math.max(-limit, Math.min(limit, assisted));
   };

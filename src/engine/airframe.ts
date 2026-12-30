@@ -17,15 +17,23 @@ enum Finish {
   Exhaust,
   Plume,
   Tail,
+  Nacelle,
+  Cowl,
+  Spine,
+  Shoulder,
 }
 type Station = [z: number, width: number, height: number, centerY: number];
+
+// The shader and geometry share the centers and radii of the exhausts.
+export const engineOffset = [1.01, 0, 2.22, 2.02, 3.75];
+export const engineRadius = [.85, 1.18, 1.02, 1.02, 1.02];
 
 export function airframe(type: number) {
   const vertices: number[] = [];
   const { span, leadingBase, leadingSlope, trailingBase, trailingSlope } = AIRCRAFT_WING_GEOMETRY[type];
   const delta = type === 1;
   const stealth = type === 3;
-  const engines = [1.01, 0, 2.22, 2.02, 3.75][type];
+  const engines = engineOffset[type];
   const bodyWidth = [1.21, 1.64, 1.6, 1.96, 1.46][type];
   const put = (v: Vec3, n: Vec3, m: Finish) => vertices.push(...v, ...n, m);
   function quad(a: Vec3, b: Vec3, c: Vec3, d: Vec3, m: Finish) {
@@ -45,9 +53,13 @@ export function airframe(type: number) {
           v = Math.sin(angle);
         const nx = u / w,
           ny = v / h;
-        const nz =
-          -(nx * u * (next[1] - row[1]) + ny * (v * (next[2] - row[2]) + next[3] - row[3])) /
-          (next[0] - row[0]);
+        // Share the tangent across curved skin and canopy sections, retaining sharp metal lips.
+        const smooth = material === Finish.Skin || material === Finish.Glass || material === Finish.Nacelle;
+        const index = station === row ? j - 1 : j;
+        const a = smooth ? rows[Math.max(0, index - 1)] : row;
+        const b = smooth ? rows[Math.min(rows.length - 1, index + 1)] : next;
+        const nz = -(nx * u * (b[1] - a[1]) + ny * (v * (b[2] - a[2]) + b[3] - a[3])) /
+          (b[0] - a[0]);
         put([x + u * w, y + h * v, z], norm([nx, ny, nz]), material);
       }
       for (let i = 0; i < segments; i++) {
@@ -130,7 +142,7 @@ export function airframe(type: number) {
       [1, 0.74, 0.39, 1.16],
       [4.4, 0.96, 0.52, 1],
     ],
-    Finish.Skin
+    Finish.Spine
   );
   loft(
     0,
@@ -170,7 +182,7 @@ export function airframe(type: number) {
       -4.95,
       0.24,
       (s, t, z) => [s * side, 0.18 + t, z],
-      Finish.Skin
+      Finish.Shoulder
     );
     if (!delta && !stealth) {
       foil(
@@ -222,7 +234,7 @@ export function airframe(type: number) {
       12
     );
     // Shoulder inlets and engine housings
-    const r = delta ? 1.18 : type === 0 ? 0.85 : 1.02;
+    const r = engineRadius[type];
     const y = -0.37;
     const intakeX = side * Math.max(engines, delta ? 1.32 : 1.14);
     loft(
@@ -233,7 +245,7 @@ export function airframe(type: number) {
         [0.82, r + 0.14, 0.96, y],
         [2.5, r, 0.78, y],
       ],
-      Finish.Skin,
+      Finish.Cowl,
       24
     );
     loft(
@@ -264,7 +276,7 @@ export function airframe(type: number) {
         [-3, r + 0.12, r + 0.19, y],
         [0.8, r, r * 0.95, y],
       ],
-      Finish.Skin
+      Finish.Nacelle
     );
     loft(
       x,
@@ -337,11 +349,24 @@ flat in float material;
 out vec4 color;
 uniform vec3 paint,accent,lightDir;
 uniform float span,night,boost,clock,opacity,studio,cloaked;
-uniform int atmo;
+uniform vec2 leading,trailing,engine;
+uniform int atmo,map;
 float noise(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
-float seam(float x,float w) {
-  float aa=max(.0001,fwidth(x));
-  return 1.-smoothstep(w-aa*.4,w+aa*.85,abs(x));
+// Signed distances in local coordinates. Filter the seam before it gets
+// smaller than a pixel so surface markings don't sparkle during a bank.
+float joint(float d,float w){
+  float pixel=max(.0001,fwidth(d));
+  return (1.-smoothstep(w-.48*pixel,w+.58*pixel,abs(d)))*min(1.,2.5*w/pixel+.16);
+}
+float groove(float d,float pitch,float w){
+  float pixel=max(.0001,fwidth(d));
+  float r=abs(fract(d/pitch+.5)-.5)*pitch;
+  return (1.-smoothstep(w-.45*pixel,w+.6*pixel,r))*
+    min(1.,2.5*w/pixel+.11)*(1.-smoothstep(.24,.65,pixel/pitch));
+}
+float hatch(vec2 p,vec2 size){
+  vec2 q=abs(p)-size+.07;
+  return length(max(q,0.))+min(max(q.x,q.y),0.)-.07;
 }
 void main(){
   if(opacity<1. && noise(floor(gl_FragCoord.xy))>=opacity)discard;
@@ -351,83 +376,172 @@ void main(){
   vec3 P=local;
   float x=abs(P.x),y=P.y,z=P.z;
   int m=int(material+.5);
-  vec3 dark=vec3(.075,.104,.15), albedo=paint;
-  float gloss=.27;
+  vec3 dark=vec3(.058,.083,.127), albedo=paint;
+  vec3 metal=vec3(.34,.375,.412);
+  float gloss=.26, panel=0.,trim=0.,occlusion=1.;
+  float pixel=length(fwidth(P));
+  float closeUp=1.-smoothstep(.055,.32,pixel);
   vec2 uv=vec2(z,x+1.4*y);
-  float panel=0.;
-  if(m==0){
-    if(z>10.76 || (z>6.&& y>.81-(z-7.)*.17)) albedo=dark*1.5;
-    panel=max(seam(fract(z*.54+.21)-.5,.006),seam(y+.54,.014));
+  vec2 radial=vec2(x-engine.x,y+.37)/engine.y;
+  if(m==0 || m==14 || m==15 || m==16){
+    if(z>10.76 || (z>6.&& y>.81-(z-7.)*.17)) albedo=dark*1.55;
+    panel=max(groove(z-.22,1.84,.016),joint(y+.54,.019));
+    panel=max(panel,max(joint(z-10.76,.038),joint(z-8.95,.018)));
+    float belt=y-.38+.022*z;
+    panel=max(panel,joint(belt,.018));
     if(z>3.2 && z<8.9 && y>.54 && y<.67)albedo=accent;
     if(z>1.8 && z<5. && y>.04 && y<.34){
       float stripe=z-y*.7;
       if(stripe>2.65 && stripe<4.25) albedo=dark;
       if(stripe>2.31 && stripe<2.53) albedo=accent;
     }
-    if(z>-.7 && z<1.12 && x>1.45 && y>-.21 && y<.11)
-      panel+=.92*step(.42,fract((z+y*.55)*7.));
-  }
-  if(m==6||m==12){
+    if(m==14){
+      float vent=hatch(vec2(z+y*.42-.24,y+.22),vec2(.72,.245));
+      albedo=mix(albedo,dark,(1.-smoothstep(-.03,.02,vent))*(.58+.36*groove(z+y*.42,.18,.057)));
+      panel=max(panel,max(joint(vent,.031),joint(z-2.3,.049)));
+    }
+    if(m==15){
+      float bay=hatch(vec2(x,z+.82),vec2(.41,1.39));
+      panel=max(joint(bay,.032),max(joint(x-.51-.055*z,.034),groove(z-.65,2.26,.025)));
+      albedo*=mix(.79,.94,smoothstep(-.01,.04,bay));
+      trim=joint(x-.57-.055*z,.018);
+    }
+    if(m==16)panel=max(panel,joint(x+.33*z-2.21,.046));
+    if(m==0){
+      float access=hatch(vec2(z-7.3,y-.01),vec2(.62,.285));
+      panel=max(panel,max(joint(access,.022),joint(x+.075*z-.91,.025)));
+      trim=max(joint(access-.05,.013),joint(z-10.68,.015));
+      panel=max(panel,closeUp*groove(z,.15,.019)*joint(belt-.073,.021));
+      vec2 logo=vec2(z-5.19,y-.21);
+      float warning=max(abs(logo.x)*.84-logo.y-.09,logo.y-.14);
+      if(z>4.8 && z<5.6 && warning<0.)albedo=warning>-.042?vec3(.94,.48,.08):dark;
+      occlusion*=1.-.39*smoothstep(1.,2.,x)*(1.-smoothstep(.1,.92,abs(y)));
+    }
+  } else if(m==6 || m==12){
     uv=vec2(x,z);
     float edge=x/span;
     float stripe=edge+.025*z;
+    float stripeAA=max(.0001,.55*fwidth(stripe));
+    float tipAA=max(.0001,.55*fwidth(edge));
+    float front=leading.x+x*leading.y, rear=trailing.x+x*trailing.y;
     if(m==6){
-      if(edge>.89 || (stripe>.51 && stripe<.55)) albedo=dark;
-      if(edge>.937 || (stripe>.56 && stripe<.633)) albedo=accent;
-      if(edge<.38)albedo*=.8;
-    }else if(x>span*.465) albedo=accent;
-    panel=max(seam(fract(x*.43)-.5,.008),seam(fract((z+x*.22)*.58)-.5,.009));
-  }
-  if(m==7){
+      float band=1.-smoothstep(.02-stripeAA,.02+stripeAA,abs(stripe-.53));
+      albedo=mix(albedo,dark,max(smoothstep(.89-tipAA,.89+tipAA,edge),band));
+      float flash=1.-smoothstep(.0365-stripeAA,.0365+stripeAA,abs(stripe-.5965));
+      albedo=mix(albedo,accent,max(smoothstep(.937-tipAA,.937+tipAA,edge),flash));
+    }else{
+      front=mix(-5.3,-8.67,(x-.6)/(span*.56-.6));
+      rear=mix(-10.33,-10.75,(x-.6)/(span*.56-.6));
+      if(edge>.465) albedo=accent;
+    }
+    float chord=max(.1,front-rear);
+    float flap=z-rear-min(chord*.245,1.55);
+    float slat=front-z-min(chord*.135,.75);
+    float split=x-(m==6?span*.626:span*.37);
+    float rib=groove(x-.6,2.15,.018);
+    // Slats, flap hinges and aileron breaks follow each model's actual sweep.
+    panel=max(joint(flap,.05),joint(slat,.031));
+    panel=max(panel,joint(split,flap<.02?.05:.018));
+    panel=max(panel,rib*.73);
+    panel=max(panel,max(joint(front-z-.09,.022),joint(z-rear-.075,.026)));
+    panel=max(panel,.67*joint(z-(rear+chord*.55),.016));
+    trim=max(joint(flap-.083,.024),joint(slat-.068,.018));
+    float hatchLine=length(vec2(x-span*.451,(z-rear-chord*.47)*.82))-.29;
+    panel=max(panel,joint(hatchLine,.027));
+    panel=max(panel,closeUp*groove(x,.167,.025)*joint(flap-.19,.023));
+    if(flap<0.)albedo*=split<0.?.8:.9;
+    if(slat<0.)albedo=mix(albedo,metal,.26);
+    occlusion*=.52+.48*smoothstep(1.,engine.x+2.46,x);
+  } else if(m==7){
     uv=vec2(z,y);
-    albedo=dark*1.14;
-    if(y>3.6+.16*(z+9.))albedo=accent;
-    if(y>4.24+.16*(z+9.))albedo=dark;
+    albedo=dark*1.32;
+    float cap=y-.16*(z+9.);
+    if(cap>3.6)albedo=accent;
+    if(cap>4.24)albedo=dark;
+    float rudder=z+8.47+y*.177;
+    if(rudder<0.)albedo*=.66;
+    panel=max(joint(rudder,.043),max(joint(cap-3.55,.03),joint(y-.86,.049)));
+    trim=max(joint(rudder-.066,.014),joint(y-.96,.025));
     float chevron=y-.44*abs(z+7.93);
-    if(abs(z+7.93)<1.11 && (abs(chevron-2.52)<.15||abs(chevron-2.05)<.12))albedo=vec3(.95);
-    panel=seam(z+9.,.018);
+    if(abs(z+7.93)<1.11 && (abs(chevron-2.52)<.15||abs(chevron-2.05)<.12))albedo=vec3(.91,.95,.99);
+    occlusion*=.65+.35*smoothstep(.3,1.45,y);
+  } else if(m==13){
+    uv=vec2(z,radial.x);
+    float side=radial.x;
+    float hatchLine=hatch(vec2(side,z+6.25),vec2(.49,1.));
+    panel=max(groove(z+.24,1.72,.019),max(joint(side-.62,.027),joint(side+.56,.035)));
+    panel=max(panel,joint(hatchLine,.029));
+    if(abs(side)<.36 && z< -5.81 && z> -6.96) {
+      albedo*=.82;
+      panel=max(panel,groove(z,.22,.064));
+    }
+    if(z< -7.67){
+      albedo=mix(metal,vec3(.25,.21,.185),smoothstep(7.67,9.3,-z));
+      gloss=.62;
+      panel=max(panel,groove(z,.37,.024));
+    }
+    occlusion*=.55+.45*smoothstep(.34,1.,length(radial));
+  } else if(m==1) albedo=dark;
+  else if(m==3) albedo=vec3(.012,.018,.028);
+  else if(m==4){albedo=metal;gloss=.68;}
+  else if(m==10){
+    float petal=atan(radial.y,radial.x)*2.865;
+    albedo=mix(vec3(.105,.115,.15),vec3(.51,.46,.39),smoothstep(-10.9,-9.,z));
+    albedo*=.82+.2*fract(petal);
+    panel=max(groove(petal,1.,.068),joint(z+9.46,.059));
+    trim=joint(z+10.77,.036);
+    gloss=.69;
   }
-  if(m==1) albedo=dark;
-  if(m==3)albedo=vec3(.013,.019,.028);
-  if(m==4)albedo=vec3(.33,.4,.46);
-  if(m==10){
-    albedo=mix(vec3(.13,.17,.21),vec3(.41,.43,.46),smoothstep(-10.9,-9.,z));
-    albedo*=.62+.36*smoothstep(.05,.21,fract(P.x*4.2+y*3.));
-    gloss=.68;
-  }
-  float grain=noise(floor(uv*90.))-.5;
+  float grain=noise(floor(uv*84.))-.5;
   float patina=noise(floor(uv*vec2(.54,1.5)))-.5;
-  albedo*=1.+.055*grain+.08*patina-.43*panel;
+  albedo*=1.+.043*grain*closeUp+.052*patina*(1.-smoothstep(.25,1.,pixel));
   vec3 L=normalize(lightDir);
-  float fres=pow(1.-max(0.,dot(N,V)),3.);
-  float spec=max(0.,dot(R,L));
-  float day=1.-night*.63;
-  vec3 sun=atmo==1||studio>.5?vec3(1.26,.91,.62):vec3(1.01,.99,.94);
+  float fres=pow(1.-clamp(dot(N,V),0.,1.),3.);
+  float spec=clamp(dot(R,L),0.,1.);
+  float day=1.-night*.61;
+  vec3 sun=atmo==1||studio>.5?vec3(1.24,.94,.69):vec3(1.02,.995,.94);
   if(studio>.5) sun=mix(sun,vec3(.49,.81,1.3),night);
-  vec3 ambient=mix(vec3(.23,.285,.375),vec3(.77,.89,1.04),clamp(N.y*.65+.4,0.,1.));
-  vec3 lit=albedo*(ambient+sun*max(0.,dot(N,L))*.78);
-  lit+=gloss*(sun*(pow(spec,22.)*.62+pow(spec,126.)*2.3)+fres*vec3(.6,.81,1.));
-  lit+=smoothstep(.91,1.,dot(-V,L))*fres*sun;
+  if(atmo==3 && studio<.5) sun*=.58;
+  vec3 ground=map==1?vec3(.42,.52,.61):map==2?vec3(.17,.24,.17):vec3(.42,.29,.22);
+  vec3 sky=mix(vec3(.77,.86,.99),vec3(.14,.35,.59),smoothstep(.02,.9,R.y));
+  vec3 env=mix(ground,sky,smoothstep(-.075,.05,R.y));
+  vec3 ambient=mix(vec3(.21,.246,.32),vec3(.595,.68,.786),clamp(N.y*.61+.4,0.,1.));
+  vec3 lit=albedo*(ambient+sun*max(0.,dot(N,L))*.58);
+  lit+=gloss*(sun*(pow(spec,22.)*.56+pow(spec,126.)*2.1)+env*(.22+fres*.9));
+  lit+=smoothstep(.94,1.,dot(-V,L))*fres*sun*.5;
+  // Shoulder roll-off keeps the blue and white livery distinct in sunlight.
+  vec3 high=max(lit-.71,0.);
+  lit=min(lit,.71)+high/(1.+high*3.6);
+  lit=(lit*(1.-.65*panel)+trim*vec3(.23,.25,.27))*occlusion;
   if(m==2){
-    float reflection=smoothstep(-.07,.32,R.y);
-    lit=mix(vec3(.02,.05,.083),mix(vec3(.79,.61,.39),vec3(.048,.14,.27),smoothstep(.2,.94,R.y)),reflection);
-    lit+=sun*(pow(spec,85.)*2.1+.1*pow(spec,5.))+fres*.35;
-    if(abs(z-6.91+.31*(y-1.))<.076 || abs(z-3.5)<.095 || y<1.19)lit=dark;
+    float bow=z-6.91+.31*(y-1.);
+    float frame=min(abs(bow),abs(z-3.5));
+    float band=exp(-abs(R.y-.06)*7.);
+    lit=mix(vec3(.014,.038,.064),env*vec3(.47,.58,.74),.24+fres*.64);
+    lit+=sun*(pow(spec,85.)*2.1+.21*pow(spec,5.)+.34*band);
+    lit+=vec3(.058,.17,.24)*smoothstep(.25,1.,R.y);
+    float rim=min(frame-.081,y-1.18);
+    lit=mix(dark*.72+joint(rim+.055,.02)*.29,lit,smoothstep(-.012,.012,rim));
   }
-  // Contact shade at the wing roots, spine, and tail.
-  if(m==6||m==12)lit*=.62+.38*smoothstep(1.65,4.3,x);
-  if(m==0)lit*=1.-.29*smoothstep(1.,2.,x)*(1.-smoothstep(.15,.86,abs(y)));
-  if(m==0||m==6||m==12)lit*=.89;
   lit*=day;
   if(m==9)lit=P.x<0.?vec3(1.,.08,.02):vec3(.08,1.,.68);
-  if(m==5)lit=vec3(1.,.37,.07)*(.65+boost*1.6+.08*sin(clock*48.));
+  if(m==5){
+    float r=length(radial)/.68;
+    float rings=joint(r-.74,.046)+.5*joint(r-.44,.058);
+    float spokes=.5+.5*cos(atan(radial.y,radial.x)*16.);
+    float heat=.52+.48*boost+.04*sin(clock*48.);
+    lit=vec3(1.,.29,.037)*heat*(.75+spokes*.26+rings*.61);
+    lit+=vec3(.94,.57,.23)*heat*(1.-smoothstep(.08,.81,r));
+    lit*=1.-.78*smoothstep(.85,1.,r);
+  }
   if(m==11) {
     if(boost<.09)discard;
     float a=smoothstep(-16.,-10.7,z);
-    lit=mix(vec3(.22,.39,1.),vec3(1.,.49,.09),a)+pow(a,4.)*.72;
+    float shock=.5+.5*cos(z*4.8+clock*3.);
+    lit=mix(vec3(.16,.36,1.),vec3(1.,.42,.07),a)+a*(.21+shock*.52);
     if(noise(gl_FragCoord.xy+clock)>a*(.76+.21*sin(z*6.+clock*26.))*boost)discard;
   }
-  if (boost>1.1 && (m==11 || m==5)) lit=vec3(.12,.83,1.) + vec3(.68,.25,.14)*smoothstep(-16.,-10.7,z);
-  if (cloaked>.5) lit=mix(lit, vec3(.74,.44,1.),.58);
+  if(boost>1.1 && (m==11 || m==5))lit=vec3(.12,.83,1.)+vec3(.68,.25,.14)*smoothstep(-16.,-10.7,z);
+  if(cloaked>.5)lit=mix(lit,vec3(.74,.44,1.),.58);
   color=vec4(lit,1.);
 }`;

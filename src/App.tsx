@@ -6,7 +6,7 @@ import { FlightResolution } from './engine/resolution';
 import { PhotoMode } from './components/PhotoMode';
 import { drawFlightCues } from './engine/instruments';
 import { TouchControls } from './components/TouchControls';
-import { LOCK_RANGE, followLock, battleSpawn, CREW_RESCUE_SECONDS, DIFFICULTY_LABELS, STARTING_AMMO } from '../shared/combat-rules.js';
+import { GUN_COOL_SECONDS, LOCK_RANGE, followLock, battleSpawn, CREW_RESCUE_SECONDS, DIFFICULTY_LABELS, STARTING_AMMO } from '../shared/combat-rules.js';
 import { RegionChart } from './components/RegionChart';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
@@ -1023,7 +1023,7 @@ export const App: React.FC = () => {
                 const prior = synced?.pilots.find((p) => p.id === own.id);
                 if (prior && own.deaths === prior.deaths && !own.flight.death) {
                   const audio = audioRef.current;
-                  if (own.arms.heat > prior.arms.heat) audio?.feedback('gun',settingsRef.current);
+                  if (own.arms.gunShots > prior.arms.gunShots) audio?.feedback('gun',settingsRef.current);
                   if (own.arms.missiles < prior.arms.missiles) audio?.feedback('missile',settingsRef.current);
                   if (own.arms.rockets < prior.arms.rockets) audio?.feedback('rocket',settingsRef.current);
                 }
@@ -1820,7 +1820,7 @@ export const App: React.FC = () => {
           {missionRef.current?.mode !== 'timetrial' && <div id="arsenal" className={hud.overheated || hud.heat >= 0.76 ? 'overheated' : ''}>
             <div>
               <span>
-                GUN <b>∞</b>
+                GUN <b>{hud.overheated ? (Math.ceil(hud.heat * GUN_COOL_SECONDS * 10) / 10).toFixed(1) + 'S' : '∞'}</b>
               </span>
               <meter id="heat" min={0} max={1} low={0.35} high={0.82} optimum={0} value={hud.heat} />
             </div>

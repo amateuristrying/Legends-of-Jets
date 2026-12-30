@@ -30,7 +30,7 @@ describe('Combat targeting and support', () => {
     expect(mission.shots[0]).toMatchObject({ kind: 'tracer', assisted: false, damage: 12 });
 
     updateTargetLock(mission, flight, 0, LOCK_SECONDS / 2, view);
-    lead.pos = [44, 750, 420];
+    lead.pos = [72, 750, 420];
     other.pos = [0, 750, 420];
     updateTargetLock(mission, flight, 0, dt, view);
     expect(mission.target).toBe(lead);
@@ -39,10 +39,72 @@ describe('Combat targeting and support', () => {
     expect(mission.arms).toMatchObject({ missiles: 1, rockets: 6 });
     expect(mission.shots.at(-1)).toMatchObject({ kind: 'missile', target: lead, damage: 80 });
 
-    lead.pos = [65, 750, 420];
+    lead.pos = [105, 750, 420];
     updateTargetLock(mission, flight, 0, dt, view);
     expect(mission.target).toBe(other);
     expect(mission.lockProgress).toBeLessThan(1);
+  });
+
+  it('locks near the cursor, tolerates a brief slip and still requires deliberate tracking', () => {
+    const flight = newFlight(2, [0, 750, 0]);
+    const m = createMission('endless', flight);
+    const enemy = createAircraft('lead', 'Lead', 0, [115, 750, 1000], false, 0);
+    m.enemies = [enemy];
+    updateTargetLock(m, flight, 0, .4, view);
+    expect(m.lockProgress).toBeCloseTo(.4 / .65);
+    enemy.pos[0] = 150;
+    updateTargetLock(m, flight, 0, .1, view);
+    expect(m.lockProgress).toBeGreaterThan(.4);
+    expect(m.lockProgress).toBeLessThan(.5);
+    enemy.pos[0] = 110;
+    updateTargetLock(m, flight, 0, .4, view);
+    expect(m.lockProgress).toBe(1);
+    enemy.pos[0] = 240;
+    updateTargetLock(m, flight, 0, dt, view);
+    expect(m.target).toBeNull();
+    enemy.pos[0] = 150;
+    updateTargetLock(m, flight, 0, 1, view);
+    expect(m.target).toBeNull();
+  });
+
+  it('uses the projected chase sight even when the nose points below a close contact', () => {
+    const f = newFlight(2, [0, 750, 0]);
+    const m = createMission('endless', f);
+    m.enemies = [createAircraft('lead', 'Lead', 0, [0, 767, 82], false, 0)];
+    updateTargetLock(m, f, 0, .65, { aspect: 2.16, cockpit: false });
+    expect(m.lockProgress).toBe(1);
+    updateTargetLock(m, f, 0, dt, view);
+    expect(m.lockProgress).toBe(1);
+    m.enemies[0].pos[1] += 9;
+    updateTargetLock(m, f, 0, dt, view);
+    expect(m.target).toBeNull();
+  });
+
+  it.each([0, 1, 2, 3, 4])('times a full burst and held-trigger restart on plane %i', type => {
+    const f = newFlight(type, [0, 750, 0]);
+    const m = createMission('endless', f);
+    const shot = () => updatePlayerWeapons(m, f, { ...idle, fire: true }, 0, dt).firedGun;
+    for (let i = 0; i < 600; i++) shot();
+    expect(m.arms.heat).toBeCloseTo(.5);
+    for (let i = 600; i < 1199; i++) shot();
+    expect(m.arms.overheated).toBe(false);
+    shot();
+    expect(m.arms).toMatchObject({ heat: 1, overheated: true });
+    const rounds = m.shots.length;
+    for (let i = 0; i < 299; i++) shot();
+    expect(m.shots).toHaveLength(rounds);
+    expect(m.arms.overheated).toBe(true);
+    expect(shot()).toBe(true);
+    expect(m.arms).toMatchObject({ heat: 0, overheated: false, gunShots: rounds + 1 });
+  });
+
+  it('cools partial bursts without imposing a full lockout', () => {
+    const f = newFlight(2, [0, 750, 0]);
+    const m = createMission('endless', f);
+    for (let i = 0; i < 480; i++) updatePlayerWeapons(m, f, { ...idle, fire: true }, 0, dt);
+    for (let i = 0; i < 60; i++) updatePlayerWeapons(m, f, idle, 0, dt);
+    expect(m.arms.heat).toBeCloseTo(.23);
+    expect(updatePlayerWeapons(m, f, { ...idle, fire: true }, 0, dt).firedGun).toBe(true);
   });
 
   it('can track through a tower breach and immediately loses sight behind its wall', () => {

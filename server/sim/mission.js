@@ -1,5 +1,5 @@
 import { formAmbush, stepAmbush } from '../../shared/dead-air.js';
-import { BOOST_EVADE_RADIUS, CANNON_DAMAGE, CANNON_SPEED, CREW_RESCUE_SECONDS, MISSILE_DAMAGE, MISSILE_SPEED, MISSILE_LIFE, ROCKET_DAMAGE, ROCKET_SPEED, ROCKET_LIFE, weaponState, CANNON_LIFE, cannonHeading, hitSegment, stepFlarePattern, trackLock } from '../../shared/combat-rules.js';
+import { BOOST_EVADE_RADIUS, CANNON_DAMAGE, CANNON_SPEED, CREW_RESCUE_SECONDS, MISSILE_DAMAGE, MISSILE_SPEED, MISSILE_LIFE, ROCKET_DAMAGE, ROCKET_SPEED, ROCKET_LIFE, weaponState, CANNON_LIFE, stepCannon, cannonHeading, hitSegment, stepFlarePattern, trackLock } from '../../shared/combat-rules.js';
 import {
   add,
   CENTRAL_REFUEL_RADIUS,
@@ -138,24 +138,19 @@ export function updateLock(mission, enemies, flight, map, dt, view = { aspect: 1
 export function updateWeapons(mission, flight, command, map, dt) {
   const arms = mission.arms;
   const spec = planes[flight.type] ?? planes[0];
-  arms.gunDelay = Math.max(0, arms.gunDelay - dt);
   arms.missileDelay = Math.max(0, arms.missileDelay - dt);
   arms.rocketDelay = Math.max(0, (arms.rocketDelay ?? 0) - dt);
-  arms.heat = Math.max(0, arms.heat - dt * (arms.overheated ? 0.46 : command.fire ? 0.03 : 0.34));
-  if (arms.overheated && arms.heat <= 0.24) arms.overheated = false;
   if (flight.death > 0 || mission.phase === 'complete') return;
 
   const nose = forward(flight.yaw, flight.pitch);
   const muzzle = add(flight.pos, scale(nose, 15));
   const target = mission.lockProgress >= 1 ? mission.target : null;
 
-  if (command.fire && arms.gunDelay === 0 && !arms.overheated) {
-    arms.gunDelay = spec.gunRate;
-    arms.heat = Math.min(1, arms.heat + spec.gunHeatPerShot);
-    if (arms.heat >= 1) {
-      arms.overheated = true;
-      tell(mission, 'GUN OVERHEATED • Cooling');
-    }
+  const wasHot = arms.overheated;
+  const fired = stepCannon(arms, command.fire, spec.gunRate, dt);
+  if (!wasHot && arms.overheated) tell(mission, 'GUN OVERHEATED • Cooling');
+  if (wasHot && !arms.overheated && mission.message === 'GUN OVERHEATED • Cooling') tell(mission, 'GUN READY');
+  if (fired) {
     const heading = cannonHeading(nose, muzzle, target);
     const assisted = heading !== nose;
     mission.shots.push({ kind: 'tracer', pos: muzzle, velocity: scale(heading, CANNON_SPEED), life: CANNON_LIFE, size: 2.8, damage: CANNON_DAMAGE, assisted });

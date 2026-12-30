@@ -26,7 +26,7 @@ export function FlightHelp({ settings, close }: { settings: GameSettings; close:
       'How do I find my opponent and keep a lock?',
       [
         'In a duel, watch the edge of your radar. An amber sweep shows the general direction of a distant opponent every five seconds. Turn toward it and close to 4.2 km for a precise contact.',
-        'Hold the enemy inside the sight for 1.15 seconds. Follow the green box as it moves. A sharp turn or cover breaks the lock.',
+        'Keep the enemy inside the sight arcs for 0.65 seconds. The amber ring shows progress. Follow the green box as it moves. A sharp turn or cover breaks the lock.',
         'Inside cannon range, aim at the small circle ahead of the aircraft. The gun only corrects small errors. Fire in bursts.',
       ],
     ],
@@ -47,7 +47,7 @@ export function FlightHelp({ settings, close }: { settings: GameSettings; close:
     [
       'What do the weapon colors mean?',
       [
-        `Hold Fire or ${key('gun')} for the cannon. The red fill shows heat. Release to cool down. Solid red means the gun is overheated.`,
+        `Hold Fire or ${key('gun')} for the cannon. The red fill shows heat. Release early to cool down. After 10 seconds of continuous fire, the gun cools for 2.5 seconds.`,
         `On mobile, use the circular arrows to swap weapons, then tap the launcher. Red means empty. Line up an enemy within 4.2 km and wait for green before firing a guided missile (${key('missile')}). Rockets (${key('rocket')}) fly straight, so aim ahead of moving planes.`,
         'Start with two missiles and six rockets. Green rings refill missiles and flares. The central depot also restores rockets, fuel and hull.',
       ],

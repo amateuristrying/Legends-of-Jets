@@ -44,9 +44,9 @@ test('unlimited rounds overheat and cycle with two missiles and six rockets at l
   const mission = newMission('endless', flight);
   assert.equal(mission.arms.missiles, 2);
   assert.equal(mission.arms.rockets, planes[0].rockets);
-  for (let frame = 0; frame < 230; frame++) tick(mission, flight, { ...idle, fire: true });
+  for (let frame = 0; frame < 10 / SIM_STEP; frame++) tick(mission, flight, { ...idle, fire: true });
   assert.equal(mission.arms.overheated, true);
-  for (let frame = 0; frame < 230; frame++) tick(mission, flight);
+  for (let frame = 0; frame < 2.5 / SIM_STEP; frame++) tick(mission, flight);
   assert.equal(mission.arms.overheated, false);
   tick(mission, flight, { ...idle, fire: true });
   assert.ok(mission.shots.some(shot => shot.kind === 'tracer'));

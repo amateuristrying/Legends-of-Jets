@@ -1,7 +1,7 @@
 import { sites } from '../../shared/regions.js';
 import { POWERS } from './powers';
 import { mountain } from '../../shared/terrain.js';
-import { ACQUIRE_ANGLE, TRACK_ANGLE, CANNON_LIFE, CANNON_SPEED, LOCK_RANGE, cannonLead } from '../../shared/combat-rules.js';
+import { SIGHT_DISTANCE, ACQUIRE_ANGLE, TRACK_ANGLE, CANNON_LIFE, CANNON_SPEED, LOCK_RANGE, cannonLead } from '../../shared/combat-rules.js';
 import type { FlightState, MissionState, Vec3 } from './types';
 import type { CameraState } from './renderer';
 import {
@@ -446,7 +446,7 @@ export function drawCombatHud(
   mouseAimCursor?: [number, number] | null
 ): void {
   if (flight.death > 0) return;
-  const aim = project(add(flight.pos, scale(forward(flight.yaw, flight.pitch), 750)), camera, width, height);
+  const aim = project(add(flight.pos, scale(forward(flight.yaw, flight.pitch), SIGHT_DISTANCE)), camera, width, height);
   ctx.save();
 
   // Keep exploration labels out of combat, and away from the player's aim.
@@ -525,11 +525,11 @@ export function drawCombatHud(
     const locked = mission.lockProgress >= 1 && mission.time >= (mission.approachUntil ?? 0);
     const lockColor = locked ? '#91ffaf' : '#ffd37a';
     const sightColor = mission.target ? lockColor : '#d3fff0';
-    const strokeSight = () => {
+    const strokeSight = (ink = sightColor) => {
       ctx.strokeStyle = '#06172fcc';
       ctx.lineWidth = 3;
       ctx.stroke();
-      ctx.strokeStyle = sightColor;
+      ctx.strokeStyle = ink;
       ctx.lineWidth = 1.35;
       ctx.stroke();
     };
@@ -556,6 +556,12 @@ export function drawCombatHud(
         ctx.arc(x, y, radius, a - .21, a + .21);
       }
       strokeSight();
+      if (mission.target && !locked && mission.lockProgress < 1) {
+        ctx.globalAlpha = 1;
+        ctx.beginPath();
+        ctx.arc(x, y, r + 3, -Math.PI / 2, (mission.lockProgress * 2 - .5) * Math.PI);
+        strokeSight(lockColor);
+      }
       ctx.restore();
     }
 
@@ -584,10 +590,10 @@ export function drawCombatHud(
       if (marker && marker[0] > 0 && marker[0] < width && marker[1] > 0 && marker[1] < height) {
         const [tx, ty] = marker;
         const box = r + 4;
-        ctx.strokeStyle = lockColor;
-        ctx.lineWidth = 1.2;
         if (!locked) ctx.setLineDash([3, 2]);
-        ctx.strokeRect(tx - box, ty - box, box * 2, box * 2);
+        ctx.beginPath();
+        ctx.rect(tx - box, ty - box, box * 2, box * 2);
+        strokeSight(lockColor);
         ctx.setLineDash([]);
 
         // Target HP bar & range label
@@ -596,7 +602,8 @@ export function drawCombatHud(
         ctx.fillRect(tx - box, ty - box - 5, box * 2, 3);
         ctx.fillStyle = hpRatio < 0.35 ? '#ff6454' : '#ffd37a';
         ctx.fillRect(tx - box, ty - box - 5, box * 2 * hpRatio, 3);
-        ctx.font = 'bold 8px monospace';
+        ctx.font = 'bold 9px monospace';
+        ctx.lineWidth = 2.5;
         ctx.fillStyle = lockColor;
         const labelX = Math.min(tx + box + 4, width - 112);
         const lockText = `${locked ? 'LOCKED' : `TRACK ${Math.floor(mission.lockProgress * 100)}%`} · ${range}M`;
@@ -613,11 +620,10 @@ export function drawCombatHud(
         const leadPos = cannonLead(add(flight.pos, scale(forward(flight.yaw, flight.pitch), 15)), t);
         const pip = project(leadPos, camera, width, height);
         if (pip) {
-          ctx.strokeStyle = '#8ef4ce';
           ctx.lineWidth = 1.2;
           ctx.beginPath();
           ctx.arc(pip[0], pip[1], 4.5, 0, Math.PI * 2);
-          ctx.stroke();
+          strokeSight('#8ef4ce');
           if (marker) {
             ctx.setLineDash([2, 2]);
             ctx.beginPath();

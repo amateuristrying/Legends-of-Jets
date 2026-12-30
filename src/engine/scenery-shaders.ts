@@ -73,6 +73,7 @@ uniform bool shadowPass;
 out vec4 color;
 uniform vec3 eye;
 uniform float night, clock;
+uniform sampler2D relief;
 uniform int atmo;
 ${shadeGLSL}
 float needle(vec2 p){
@@ -109,16 +110,26 @@ void main() {
     vec2 panel=vec2(world.x+world.z,world.y)/(finish==9?vec2(10.,16.):vec2(8.,9.));
     vec2 uv=fract(panel);
     float wear=needle(floor(panel));
+    vec2 wall=vec2(world.x+world.z,world.y);
+    vec4 grime=texture(relief,wall*vec2(.017,.005));
+    float streak=smoothstep(.43,.76,grime.b+.18*(1.-uv.y));
+    c*=.97-.34*streak+.32*(grime.g-.5);
+    if(finish==9)c=mix(c,vec3(.396,.168,.069),streak*.51);
+    if(finish==8)c=mix(c,vec3(.81,.876,.94),.24*streak);
     c*=.68+.32*wear;
     c*=.72+.28*step(.09,uv.y);
     if(finish==9) c*=.85+.15*sin((world.x+world.z)*3.);
     if(uv.x>.16 && uv.x<.84 && uv.y>.23 && uv.y<.82 && wear>.13) {
       c=wear<.56?vec3(.065,.082,.092):vec3(.19,.28,.34);
-      if(uv.y<.3 || abs(uv.x-.5)<.033) c*=1.9;
+      float skyReflection=smoothstep(-.2,.53,reflect(ray,normal).y);
+      c+=vec3(.185,.247,.32)*skyReflection*step(.56,wear);
+      c*=.6+.4*smoothstep(.02,.13,min(uv.x-.16,.82-uv.y));
+      if(uv.y<.3 || abs(uv.x-.5)<.033) c*=1.7;
     }
     if(finish==10) {
       float growth=needle(floor(panel*vec2(.42,.19)))+.18*wear;
-      if(growth>.76) c=mix(c,vec3(.17,.31,.086),.75);
+      float ivy=smoothstep(.76,.99,growth+.53*(grime.b-.36));
+      c=mix(c,vec3(.12,.275,.068)*(.74+grime.r*.72),ivy);
     }
   }
   if(finish==7) {
@@ -145,6 +156,6 @@ void main() {
   vec3 haze=mix(vec3(.54,.69,.83),vec3(.105,.17,.27),night);
   if(atmo==1)haze=vec3(.73,.525,.455);
   if(atmo==3)haze=vec3(.45,.53,.62);
-  float fog=max(1.-exp(-distance*(atmo==3?.00068:.000215)),smoothstep(atmo==3?1600.:2400.,3850.,distance));
+  float fog=max(1.-exp(-distance*(atmo==3?.00062:.000166)),smoothstep(atmo==3?1750.:2830.,3850.,distance));
   color=vec4(mix(lit,haze,fog),1.);
 }`;

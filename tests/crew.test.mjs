@@ -380,21 +380,46 @@ test('Crew applies the same tracking cone, charge time and narrow gun correction
   const [own, rival] = match.pilots;
   for (const [i,p] of match.pilots.entries()) {
     p.spawnShield = 0;
-    p.flight.pos = [0,750,i*600];
+    p.flight.pos = [i*70,750,i*600];
     p.flight.yaw = 0;
   }
-  for (let frame = 1; frame <= 46; frame++) {
+  for (let frame = 1; frame <= 26; frame++) {
     tickMatch(match, frame*25);
-    if (frame === 16) assert.ok(own.armory.lockProgress < .4);
+    if (frame === 25) assert.ok(own.armory.lockProgress < 1);
   }
   assert.equal(own.armory.lockProgress, 1);
-  rival.flight.pos[0] = 64;
-  setMatchInput(match, 'blue', { fire: true }, 1175);
-  tickMatch(match, 1175);
+  rival.flight.pos[0] = 105;
+  setMatchInput(match, 'blue', { fire: true }, 675);
+  tickMatch(match, 675);
   assert.equal(own.armory.target, rival.flight);
   assert.equal(match.shots[0].assisted, false);
-  rival.flight.pos[0] = 100;
-  tickMatch(match, 1200);
+  rival.flight.pos[0] = 175;
+  tickMatch(match, 700);
   assert.equal(own.armory.target, null);
   assert.equal(own.armory.lockProgress, 0);
+});
+
+test('Crew holds ten seconds at 40 Hz then enforces the full 2.5 second cooldown', () => {
+  const match = init();
+  const [own] = match.pilots;
+  own.spawnShield = 0;
+  own.flight.pos = [0, 760, -900];
+  own.flight.yaw = 0;
+  const step = frame => {
+    setMatchInput(match, own.id, { fire: true }, frame * 25);
+    tickMatch(match, frame * 25);
+  };
+  const arms = own.armory.arms;
+  for (let frame = 1; frame < 400; frame++) step(frame);
+  assert.equal(arms.overheated, false);
+  step(400);
+  assert.equal(arms.overheated, true);
+  const rounds = arms.gunShots;
+  assert.ok(rounds > 70);
+  for (let frame = 401; frame < 500; frame++) step(frame);
+  assert.equal(arms.gunShots, rounds);
+  assert.equal(arms.overheated, true);
+  step(500);
+  assert.equal(arms.overheated, false);
+  assert.equal(arms.gunShots, rounds + 1);
 });

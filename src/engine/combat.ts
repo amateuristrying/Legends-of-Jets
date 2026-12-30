@@ -1,5 +1,5 @@
 import { RESCUE_DURATION } from './flight';
-import { BOOST_EVADE_RADIUS, BOT_HULL, CANNON_DAMAGE, CANNON_SPEED, MISSILE_DAMAGE, MISSILE_SPEED, MISSILE_LIFE, ROCKET_DAMAGE, ROCKET_SPEED, ROCKET_LIFE, weaponState, CANNON_LIFE, cannonHeading, hitSegment, stepFlarePattern, trackLock, type LockView } from '../../shared/combat-rules.js';
+import { BOOST_EVADE_RADIUS, BOT_HULL, CANNON_DAMAGE, CANNON_SPEED, MISSILE_DAMAGE, MISSILE_SPEED, MISSILE_LIFE, ROCKET_DAMAGE, ROCKET_SPEED, ROCKET_LIFE, weaponState, CANNON_LIFE, stepCannon, cannonHeading, hitSegment, stepFlarePattern, trackLock, type LockView } from '../../shared/combat-rules.js';
 import type {
   AircraftEntity,
   BossProfile,
@@ -225,15 +225,9 @@ export function updatePlayerWeapons(
   let firedRocket = false;
   let firedFlare = false;
 
-  arms.gunDelay = Math.max(0, arms.gunDelay - dt);
   arms.missileDelay = Math.max(0, arms.missileDelay - dt);
   arms.rocketDelay = Math.max(0, arms.rocketDelay - dt);
 
-  arms.heat = Math.max(
-    0,
-    arms.heat - dt * (arms.overheated ? 0.46 : command.fire ? 0.03 : 0.34)
-  );
-  if (arms.overheated && arms.heat <= 0.24) arms.overheated = false;
   if (flight.death > 0 || mission.phase === 'complete' || mission.phase === 'failed') {
     return { firedGun, firedMissile, firedRocket, firedFlare };
   }
@@ -242,14 +236,12 @@ export function updatePlayerWeapons(
   const muzzle = add(flight.pos, scale(nose, 15));
   const target = mission.lockProgress >= 1 ? mission.target : null;
 
-  if (command.fire && arms.gunDelay === 0 && !arms.overheated) {
-    arms.gunDelay = spec.gunRate;
-    arms.heat = Math.min(1, arms.heat + spec.gunHeatPerShot);
+  const wasHot = arms.overheated;
+  const fired = stepCannon(arms, command.fire, spec.gunRate, dt);
+  if (!wasHot && arms.overheated) tell(mission, 'GUN OVERHEATED • Cooling');
+  if (wasHot && !arms.overheated && mission.message === 'GUN OVERHEATED • Cooling') tell(mission, 'GUN READY');
+  if (fired) {
     firedGun = true;
-    if (arms.heat >= 1) {
-      arms.overheated = true;
-      tell(mission, 'GUN OVERHEATED • Cooling');
-    }
     const heading = cannonHeading(nose, muzzle, target);
     const assisted = heading !== nose;
     mission.shots.push({

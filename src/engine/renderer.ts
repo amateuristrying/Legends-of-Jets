@@ -1,3 +1,4 @@
+import { RELIEF_SIZE, reliefPixels } from './relief';
 import { hangarDusk } from './lighting';
 import { patchSize, terrainPatch } from './terrain-mesh';
 import { sites } from '../../shared/regions.js';
@@ -6,7 +7,7 @@ import { PineForest, pineMesh, type ElevationView } from './forest';
 import { sceneryFragment, sceneryVertex, shadeGLSL } from './scenery-shaders';
 import { rescueMesh } from './rescue';
 import { finishFor } from './livery';
-import { airframe, jetFragment, jetVertex } from './airframe';
+import { airframe, engineOffset, engineRadius, jetFragment, jetVertex } from './airframe';
 import type { AtmospherePreset, TrailSample, Vec3 } from './types';
 import {
   add,
@@ -89,7 +90,8 @@ void main() {
 const atmosphereGLSL = `
 uniform vec3 eye;
 uniform float clock, night;
-uniform int atmo;
+uniform int atmo, map;
+uniform sampler2D relief;
 float hash(vec2 p) {
   vec3 q = fract(p.xyx * .1031);
   q += dot(q, q.yzx + 33.33);
@@ -110,6 +112,43 @@ float fbm(vec2 p) {
     amp *= .5;
   }
   return sum;
+}
+// Beyond the playable terrain, two ranges share the same horizon in the
+// sky and fog passes. Use a circular lookup so a full turn has no seam.
+vec3 horizon(vec3 sky, vec3 ray) {
+  if(ray.y>.24 || ray.y<-.36)return sky;
+  vec2 heading=normalize(ray.xz);
+  float seed=float(map)*.27;
+  vec3 haze=map==0?vec3(.441,.42,.477):map==2?vec3(.192,.367,.401):vec3(.297,.423,.577);
+  if(atmo==1)haze=vec3(.57,.395,.383);
+  if(atmo==3) haze=vec3(.17,.235,.30);
+  haze=mix(haze,vec3(.055,.09,.17),night);
+  for(int i=0;i<2;i++){
+    float layer=float(i);
+    vec2 uv=heading*(1.55+layer*.8)+eye.xz*(.00008+.000086*layer)+seed;
+    float mass=textureLod(relief,uv*.22,1.).b;
+    float stone=textureLod(relief,uv,1.).b;
+    float rock=textureLod(relief,uv*2.73,1.4).b;
+    float ridge=(mass*.143+stone*.058+rock*.03-.043)*(map==1?1.32:1.);
+    float altitude=ray.y+eye.y/(12300.-layer*6100.);
+    float edge=min(.223,ridge-.014*layer)-altitude;
+    // Haze collects at a common elevation. Using distance from the jagged
+    // crest for the fade would stretch each peak into a vertical stripe.
+    float veil=smoothstep(-.204,.033,altitude);
+    // Move across the heading, including when the camera looks diagonal.
+    vec2 slopeUV=uv*1.57+heading*(3.75*altitude+.08*stone);
+    vec3 crag=textureLod(relief,slopeUV,1.).rgb;
+    float face=clamp(.47+1.1*(crag.b-.5)+dot(crag.rg-.5,vec2(-.69,.39)),0.,1.);
+    vec3 tint=haze+vec3(.28,.24,.21)*(face-.42)*(1.-night)*veil;
+    if(map==0) tint+=vec3(.125,.056,.024)*smoothstep(.02,.065,altitude)*(1.-night);
+    if(map==1) {
+      float snow=smoothstep(.056,.156,altitude+(face-.5)*.15);
+      tint=mix(tint,sky,snow*.71);
+    }
+    float mask=smoothstep(-.002,.002,edge)*veil*(1.-smoothstep(.212,.24,ray.y));
+    sky=mix(sky,tint,mask*(.48+.26*layer));
+  }
+  return sky;
 }
 vec3 skyColor(vec3 ray) {
   float h = clamp(ray.y * 1.55, 0., 1.);
@@ -141,7 +180,7 @@ vec3 skyColor(vec3 ray) {
       sky += aurCol * band * (.35 + shimmer * .55) * .68;
     }
   } else {
-    sky = mix(vec3(.84,.92,.982), vec3(.066,.318,.604), pow(h,.65));
+    sky = mix(vec3(.895,.922,.94), vec3(.035,.253,.529), pow(h,.59));
     float sun = pow(max(0., dot(ray, normalize(vec3(-.48,.325,.86)))), 390.);
     sky += sun * vec3(.89,.62,.32);
   }
@@ -157,12 +196,15 @@ vec3 clouds(vec3 sky, vec3 ray) {
   vec2 p=(ray.xz/h*(1850.-eye.y*.62)+eye.xz)*.0014+vec2(clock*.009,.0);
   float wide=fbm(p*.56);
   vec2 q=p*2.6+wide*2.3;
-  float fluff=fbm(q)+.11*fbm(q*6.);
+  // Mipmapped detail prevents crawling along the horizon on mobile.
+  float wisps=texture(relief,p*.19+vec2(clock*.002,.0)).b;
+  float fluff=fbm(q)+.13*wisps;
   float density=wide*.78+fluff*.46;
   float mask=smoothstep(atmo==3?.32:.533,atmo==3?.56:.662,density);
   float rim=smoothstep(-.06,.19,fluff-fbm(q+lightDir.xz*.38));
-  float fade=smoothstep(.002,.115,ray.y);
-  vec3 shade=mix(vec3(.47,.61,.76),vec3(.99,.98,.965),clamp(rim*.56+(1.-density)*.92,0.,1.));
+  float fade=smoothstep(.025,.19,ray.y);
+  vec3 shade=mix(vec3(.365,.48,.63),vec3(1.,.99,.966),clamp(rim*.6+(1.-density)*.84+wisps*.13,0.,1.));
+  shade+=vec3(.21,.184,.145)*smoothstep(.35,.94,rim)*(1.-mask);
   if(atmo==1)shade=mix(vec3(.39,.39,.54),vec3(1.1,.795,.54),rim*.8+.26);
   if(atmo==3)shade*=.49;
   if(night>.5)shade*=vec3(.14,.216,.31);
@@ -182,8 +224,8 @@ uniform float aspect, fov;
 ${atmosphereGLSL}
 void main() {
   vec3 ray = normalize(front + right * uv.x * aspect * fov + up * uv.y * fov);
-  vec3 sky = skyColor(ray);
-  color = vec4(clouds(sky,ray), 1.);
+  vec3 sky = clouds(skyColor(ray),ray);
+  color = vec4(horizon(sky,ray), 1.);
 }`;
 
 const surfaceVertex = `#version 300 es
@@ -233,7 +275,6 @@ out vec4 color;
 uniform vec3 jet;
 uniform vec2 elevationOrigin;
 uniform float landmark, elevationSpan, elevationTexel;
-uniform int map;
 uniform sampler2D elevation;
 ${atmosphereGLSL}
 ${shadeGLSL}
@@ -241,12 +282,13 @@ void main() {
   float distance = length(direction);
   vec3 ray = direction / max(distance, 1.);
   vec3 sky = skyColor(ray);
-  float fogRate = atmo == 3 ? .00068 : .000215;
+  float fogRate = atmo == 3 ? .00062 : .000166;
   vec3 haze=mix(vec3(.455,.625,.82),sky,.31);
   if(atmo==1)haze=vec3(.68,.476,.441);
   if(atmo>=2) haze=sky;
-  sky=mix(haze,sky,smoothstep(1700.,3650.,distance));
-  float fog = max(1.-exp(-distance*fogRate), smoothstep(atmo == 3 ? 1600. : 2400., 3850., distance));
+  if(distance>2200.) sky=horizon(sky,ray);
+  sky=mix(haze,sky,smoothstep(2200.,3730.,distance));
+  float fog = max(1.-exp(-distance*fogRate), smoothstep(atmo == 3 ? 1750. : 2830., 3850., distance));
   if (fog > .999) { color = vec4(sky, 1.); return; }
   vec3 p = world;
   vec3 surfaceNormal = normalize(normal);
@@ -256,11 +298,22 @@ void main() {
     if (dot(facet,facet) > .00001) {
       facet = normalize(facet);
       if (facet.y < 0.) facet = -facet;
-      surfaceNormal = normalize(mix(surfaceNormal,facet,.29*(1.-smoothstep(4.,23.,footprint))));
+      surfaceNormal = normalize(mix(surfaceNormal,facet,.11*(1.-smoothstep(4.,23.,footprint))));
     }
   }
   float slope = 1. - max(0.,surfaceNormal.y);
-  float detail = 1.-smoothstep(300.,2100.,distance);
+  float detail = 1.-smoothstep(650.,2750.,distance);
+  // Weathering in world units. Sample across the slope and at two scales.
+  vec2 rockUV=p.xz+vec2(.49,-.78)*p.y;
+  vec4 broad=texture(relief,rockUV*.0027);
+  vec4 fine=texture(relief,rockUV*.0126+vec2(.42,.22));
+  vec2 bump=(broad.rg-.5)*.54+(fine.rg-.5)*.69;
+  if(landmark>.5 || p.y>10.015){
+    float strength=map==1?.24:map==2?.31:.41;
+    strength+=smoothstep(.11,.52,slope)*.59;
+    vec3 rough=vec3(bump.x,dot(bump,vec2(.49,-.78)),bump.y);
+    surfaceNormal=normalize(surfaceNormal-rough*detail*strength);
+  }
   vec2 elevUv = clamp((p.xz - elevationOrigin + 0.5 * elevationTexel) / elevationSpan, 0.0, 1.0);
   vec2 elevSample = texture(elevation, elevUv).rg;
   float scorch = landmark > .5 ? vScorch : elevSample.g;
@@ -323,9 +376,15 @@ void main() {
     c = map == 0 ? vec3(.10,.34,.35) : vec3(.063,.26,.46);
     c = mix(c, map == 0 ? vec3(.22,.48,.42) : vec3(.16,.52,.63), smoothstep(4.,13.,shelves)*.67);
     if(map==2) c=mix(vec3(.026,.205,.208),vec3(.16,.60,.49),smoothstep(2.,12.,shelves));
-    float swell = fbm(p.xz * .034 + vec2(clock * .08, -clock * .05)) * 2. - 1. + sin(p.x * .07 + p.z * .11 + clock * 1.1) * .35;
+    vec4 ripples=texture(relief,p.xz*vec2(.003,.016)+vec2(.008,-.038)*clock);
+    vec4 current=texture(relief,p.zx*vec2(.011,.004)+vec2(-.019,.005)*clock);
+    float swell=(current.b+ripples.b-1.)*.91;
     c += smoothstep(.22, .78, swell) * .036 * detail;
-    surfaceNormal = normalize(vec3(swell*.048,1.,sin(swell*7.)*.032));
+    vec2 wave=(ripples.rg+current.gr-1.)*vec2(.18,.34)+swell*vec2(.084,.11);
+    surfaceNormal = normalize(vec3(wave.x,1.,wave.y));
+    float shore=smoothstep(8.55,11.5,shelves+2.*swell);
+    c+=vec3(.43,.46,.39)*shore*detail*(.35+ripples.b);
+    c*=.83+.28*current.b;
     if(map==2) {
       float riffle=broadNoise(vec2(p.x*.063,p.z*.32-clock*.65))-.5;
       surfaceNormal.xz+=vec2(.045,.12)*riffle;
@@ -335,7 +394,7 @@ void main() {
     float sheen=pow(1.-abs(ray.y),3.);
     // Approximate reflections of the far bank from the existing elevation
     // texture. Five samples on visible river pixels, no second scene render.
-    if (map==2 && distance<1750.) {
+    if (distance<1750.) {
       vec3 bounceRay=reflect(ray,surfaceNormal);
       float bank=0.;
       for(int i=0;i<5;i++){
@@ -344,16 +403,18 @@ void main() {
         bank=max(bank,smoothstep(0.,22.,ridge-11.-max(.018,bounceRay.y)*travel));
       }
       float reflected=bank*(1.-smoothstep(1200.,1750.,distance));
-      c=mix(c,vec3(.065,.199,.153),reflected*.6);
+      vec3 bankColor=map==2?vec3(.044,.162,.123):map==1?vec3(.275,.385,.52):vec3(.29,.168,.108);
+      c=mix(c,bankColor,reflected*.72);
       sheen*=1.-reflected*.87;
     }
-    c=mix(c,sky,.1+sheen*.76);
+    c=mix(c,sky,.08+sheen*.67);
+    emission+=vec3(.71,.85,.95)*smoothstep(.71,.895,ripples.b+current.g*.23)*sheen*.31*detail;
     c+=vec3(.92,.9,.81)*pow(max(0.,dot(reflect(ray,surfaceNormal),normalize(vec3(-.37,.45,.93)))),120.)*.57;
   } else {
     float macroWarp = fbm(p.xz * .0048);
     float strata = fbm(vec2(p.y * .042 + macroWarp * 3.1, (p.x * .61 - p.z * .79) * .0035));
     float stone = fbm(p.xz * .026 + macroWarp * 1.4);
-    float grain = fbm(p.xz * .079 + vec2(p.y * .014, -p.y * .011)) - .5;
+    float grain = fine.b-.5+(fine.a-.5)*.39;
     float grainContrast = .072 * (1.-smoothstep(2.5,12.,footprint));
     if (map == 0) {
       vec3 canyonFloor = mix(vec3(.31,.235,.165), vec3(.64,.296,.175), smoothstep(11., 46., p.y));
@@ -361,13 +422,28 @@ void main() {
       c = mix(c, vec3(.37,.147,.097), slope * .78);
       c = mix(c, vec3(.84,.67,.47), smoothstep(245., 395., p.y) * (1. - slope * .35) * .68);
       c = mix(c, vec3(.32,.26,.25), smoothstep(415., 545., p.y) * .55);
-      c += (smoothstep(.26, .74, strata) - .5) * .23 * (1.-smoothstep(8.,28.,footprint));
+      // Sedimentary layers veer around outcrops and weather unevenly.
+      float bed=p.y*.345+macroWarp*7.2+broad.b*2.6;
+      float bedding=.5+.5*sin(bed+.57*sin(bed*2.67));
+      float face=smoothstep(.055,.45,slope);
+      float bands=(smoothstep(.26,.74,strata)-.5)*.245+(.5-bedding)*face*.186;
+      float debris=dot(broad.rg-.5,vec2(.6,-.74))+(broad.a-.5)*.23;
+      c*=1.+debris*(1.-smoothstep(2.,8.,footprint))*(.49+.56*face);
+      c+=bands*(1.-smoothstep(8.,28.,footprint));
+      c=mix(c,vec3(.384,.175,.104),smoothstep(.49,.81,broad.b+grain*.3)*.43);
+      c=mix(c,vec3(.765,.557,.324),1.-smoothstep(11.,27.,p.y+grain*8.));
     } else if(map==2) {
       // Mixed conifer canopy, lighter meadows, exposed rock and a pale shoreline.
       float grove = smoothstep(.17,.83,macroWarp*.61+stone*.54+grain*.29);
       vec3 pine = mix(vec3(.046,.17,.102),vec3(.31,.49,.178),grove);
       vec3 grass = mix(vec3(.21,.354,.108),vec3(.49,.625,.253),stone);
-      c=mix(pine,grass,smoothstep(.45,.75,strata+grain*.14));
+      c=mix(pine,grass,smoothstep(.46,.76,strata+grain*.24));
+      c*=.73+.48*smoothstep(.17,.78,broad.b+grain*.39);
+      // Dappled canopy continues beyond the instanced pine draw distance.
+      // Filter it as the crown scale falls below the pixel footprint.
+      vec4 crowns=texture(relief,p.xz*.00096);
+      float leaves=dot(crowns.rg-.5,vec2(.83,-.47))+.46*(crowns.a-.5);
+      c*=1.+leaves*smoothstep(120.,510.,distance)*(1.-smoothstep(6.,17.,footprint));
       float cliff=smoothstep(.22,.52,slope+grain*.205);
       vec3 basalt=mix(vec3(.196,.237,.229),vec3(.49,.514,.432),stone);
       c=mix(c,basalt,max(cliff,smoothstep(295.,451.,p.y+grain*85.)));
@@ -376,10 +452,14 @@ void main() {
       float snow = smoothstep(40., 135., p.y + (stone - .5) * 76.) * (1.-smoothstep(.15,.58,slope+grain*.22));
       c = mix(vec3(.14,.238,.324), vec3(.97,.99,1.), snow);
       c = mix(c, vec3(.16,.24,.34), slope * .42);
-      c += (strata - .5) * .034 * detail;
+      float crust=smoothstep(.43,.85,broad.b+grain*.52+slope*.61);
+      c=mix(c,vec3(.155,.206,.269),crust*(1.-snow*.83)*.77);
+      c+=vec3(-.095,-.022,.04)*snow*smoothstep(.16,.81,strata);
+      emission+=vec3(.61,.83,1.)*pow(max(0.,dot(reflect(ray,surfaceNormal),normalize(vec3(-.59,.71,.38)))),32.)*.16*snow*detail;
     }
     c += (stone-.5) * .21 * detail + grain * grainContrast*1.8;
-    c*=.88+.22*smoothstep(.19,.66,macroWarp+grain*.18);
+    c*=.84+.25*smoothstep(.19,.66,macroWarp+grain*.18);
+    c*=1.+detail*((broad.b-.5)*.24+grain*.13);
     if(map==2 && p.x>=292. && p.x<504. && p.z< -140. && p.z> -398.) {
       vec2 delta=p.xz-vec2(292.,-222.);
       float offset=delta.y<0.?abs(length(delta)-138.):abs(delta.x-138.);
@@ -414,11 +494,16 @@ void main() {
   vec3 sunDir = atmo == 1 ? normalize(vec3(-.75,.32,.63)) : normalize(vec3(-.59,.71,.38));
   float light = max(0.,dot(surfaceNormal,sunDir));
   float visibility=1.;
+  float cavity=0.;
   if (landmark<.5 && distance<2700.) {
     for(int i=0;i<7;i++){
       float d=16.*exp2(float(i)*.85);
       float hill=textureLod(elevation,elevUv+d*sunDir.xz/elevationSpan,0.).r*${TERRAIN_HEIGHT}.0;
       visibility=min(visibility,smoothstep(-.15,.085,(p.y+sunDir.y*d+4.-hill)/d));
+      if(i==1||i==3){
+        float opposite=textureLod(elevation,elevUv-d*sunDir.xz/elevationSpan,0.).r*${TERRAIN_HEIGHT}.0;
+        cavity=max(cavity,smoothstep(.04,.74,(hill+opposite-2.*p.y)/d));
+      }
     }
     visibility=mix(visibility,1.,smoothstep(1750.,2700.,distance));
   }
@@ -428,7 +513,8 @@ void main() {
   visibility*=mix(.72,1.,smoothstep(.17,.67,clouds));
   float diffuse=visibility*light;
   vec3 bounce=vec3(.32,.374,.48)*(.81+.19*surfaceNormal.y);
-  c=c*(bounce+diffuse*vec3(.83,.738,.618)) + (1.-visibility)*vec3(.026,.045,.092);
+  c=c*(bounce+diffuse*vec3(.89,.792,.68)) + (1.-visibility)*vec3(.026,.045,.092);
+  c*=1.-cavity*.32*detail;
 
   if (atmo == 1) c *= vec3(1.18, .94, .86);
   else if (atmo == 3) c *= vec3(.72, .78, .84);
@@ -743,6 +829,7 @@ export class Renderer {
   private depthProgram: WebGLProgram;
   private shadowFrame: WebGLFramebuffer;
   private shadowMap: WebGLTexture;
+  private relief: WebGLTexture;
   private shadowSize = 1024;
   private shadowOrigin: [number,number] = [0,0];
   private shadowKey = '';
@@ -799,6 +886,16 @@ export class Renderer {
     gl.readBuffer(gl.NONE);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     gl.bindTexture(gl.TEXTURE_2D,null);
+
+    // Texture units 0 and 1 are reserved for the streamed elevation and shadow maps.
+    this.relief = gl.createTexture()!;
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.relief);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, RELIEF_SIZE, RELIEF_SIZE, 0,
+      gl.RGBA, gl.UNSIGNED_BYTE, reliefPixels());
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.activeTexture(gl.TEXTURE0);
 
     this.skyPosition = gl.getAttribLocation(this.sky, 'a');
     this.terrainPosition = gl.getAttribLocation(this.terrain, 'a');
@@ -929,7 +1026,7 @@ export class Renderer {
     if (Array.isArray(value)) {
       if (value.length === 2) gl.uniform2fv(location, value);
       else gl.uniform3fv(location, value);
-    } else if (name === 'map' || name === 'atmo' || name === 'shadeMap' || name === 'pine' || name === 'shadowPass') gl.uniform1i(location, value);
+    } else if (name === 'relief' || name === 'map' || name === 'atmo' || name === 'shadeMap' || name === 'pine' || name === 'shadowPass') gl.uniform1i(location, value);
     else gl.uniform1f(location, value);
   }
 
@@ -950,6 +1047,7 @@ export class Renderer {
       clock: time,
       map: state.map,
       screenHeight: this.canvas.height,
+      relief: 2,
     };
     for (const [name, value] of Object.entries(values)) this.uniform(prog, name, value);
   }
@@ -1356,14 +1454,16 @@ export class Renderer {
       this.drawJets(camera, state, time, objects);
       return;
     }
+    this.drawSurfaces(camera, state, time, objects, width / height);
+    this.drawArchitecture(camera,state,time,false);
+    this.drawJets(camera, state, time, objects);
+    // Draw the sky at the far depth after opaque geometry so early depth
+    // testing can skip cloud and ridgeline shading on covered pixels.
     gl.depthMask(false);
     this.setup(this.sky, camera, state, time);
     gl.bindVertexArray(this.skyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.depthMask(true);
-    this.drawSurfaces(camera, state, time, objects, width / height);
-    this.drawArchitecture(camera,state,time,false);
-    this.drawJets(camera, state, time, objects);
     this.setup(this.points, camera, state, time);
     for (const object of objects) if (object.kind && this.structures.has(object.kind)) this.draw(object);
     gl.enable(gl.BLEND);
@@ -1436,7 +1536,11 @@ export class Renderer {
       const finish = obj.livery ? finishFor(spec,obj.livery) : spec;
       this.uniform(jet, 'paint', finish.color);
       this.uniform(jet, 'accent', obj.tint ?? finish.accent);
-      this.uniform(jet, 'span', AIRCRAFT_WING_GEOMETRY[spec.id].span);
+      const wing = AIRCRAFT_WING_GEOMETRY[spec.id];
+      this.uniform(jet, 'span', wing.span);
+      this.uniform(jet, 'leading', [wing.leadingBase, wing.leadingSlope]);
+      this.uniform(jet, 'trailing', [wing.trailingBase, wing.trailingSlope]);
+      this.uniform(jet, 'engine', [engineOffset[spec.id], engineRadius[spec.id]]);
       this.uniform(jet, 'boost', obj.boost ?? 0);
       this.uniform(jet, 'opacity', obj.opacity ?? 1);
       this.uniform(jet, 'cloaked', Number(Boolean(obj.cloaked)));

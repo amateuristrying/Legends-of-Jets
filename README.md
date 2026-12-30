@@ -115,14 +115,14 @@ All bindings are customizable in **Settings**, with full support for **Mouse-Aim
 | Roll | `E` | Manual roll input |
 | Afterburner | `Shift` | Speed boost (`~3x` fuel burn) |
 | Airbrake | `B` | Decelerate for tight canyon/tunnel passes |
-| Fire Cannon | `G` | Unlimited rounds, 12 damage per hit. Aim at the lead circle within 1.27 km. |
+| Fire Cannon | `G` | Unlimited rounds, 12 damage per hit. Hold for 10 seconds before a 2.5-second cooldown. Aim at the lead circle within 1.27 km. |
 | Launch Missile | `M` | Two at launch, three after rearming. Each hit deals 80 damage. Wait for the green lock indicator. |
 | Fire Rocket | `X` | Unguided pod salvo (`18m` crater & wall carving) |
 | Deploy Flare | `F` | One charge drops three staggered decoy pods to divert incoming missiles. |
 | Toggle Radar | `R` | Show/hide tactical minimap (click relays to inspect) |
 | Camera View | `Space` | Cycle chase / cockpit view (or **Retry Sortie** on failed debrief) |
 
-Keep the target within 4° of your nose for 1.15 seconds at up to 4.2 km. Follow the green box within 8° to maintain lock. Terrain and structures break line of sight. Guns correct by at most 1.8°. Rockets fly straight up to 4.5 km. Fly through a green rearm ring to reload missiles and flares. The ring can refill you again after 15 seconds. Standard AI opponents have 100, 125, or 150 HP on Easy, Medium, and Difficult. Campaign bosses have their own hull ratings.
+Keep the target within 7.5° of the crosshair for 0.65 seconds at up to 4.2 km. Follow the green box within 12° to maintain lock. Terrain and structures break line of sight. Guns correct by at most 1.8°. Rockets fly straight up to 4.5 km. Fly through a green rearm ring to reload missiles and flares. The ring can refill you again after 15 seconds. Standard AI opponents have 100, 125, or 150 HP on Easy, Medium, and Difficult. Campaign bosses have their own hull ratings.
 
 ---
 

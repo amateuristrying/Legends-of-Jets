@@ -16,7 +16,8 @@ export default defineConfig({
     proxy: {
       '/api/crew': {
         target: 'http://localhost:8787',
-        changeOrigin: true,
+        // Crew validates the browser origin against the incoming host.
+        changeOrigin: false,
         ws: true,
       },
     },
